@@ -171,6 +171,7 @@ public static class ConntrackNetlinkParser
         {
             6 => ConnectionType.Tcp,
             17 => ConnectionType.Udp,
+            1 => ConnectionType.Icmp,
             _ => null
         };
     }

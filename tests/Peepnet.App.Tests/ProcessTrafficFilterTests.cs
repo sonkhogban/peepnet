@@ -50,6 +50,16 @@ public sealed class ProcessTrafficFilterTests
         return Ipv4Tcp(source, sourcePort, destination, destinationPort, protocol: 17);
     }
 
+    private static byte[] Ipv4Icmp(IPAddress source, IPAddress destination)
+    {
+        var packet = new byte[28];
+        packet[0] = 0x45;
+        packet[9] = 1;
+        source.GetAddressBytes().CopyTo(packet, 12);
+        destination.GetAddressBytes().CopyTo(packet, 16);
+        return packet;
+    }
+
     private static byte[] Ipv6Tcp(IPAddress source, int sourcePort, IPAddress destination, int destinationPort)
     {
         var packet = new byte[44];
@@ -118,6 +128,42 @@ public sealed class ProcessTrafficFilterTests
 
         Assert.True(filter.Matches(Ipv4Udp(Host, 5353, Remote, 53)));
         Assert.False(filter.Matches(Ipv4Tcp(Host, 5353, Remote, 53)));
+    }
+
+    [Fact]
+    public void Matches_IcmpSocket_IcmpPacketOnHostAddress()
+    {
+        var filter = Filter(Socket(ConnectionType.Icmp, IPAddress.Any, 0));
+
+        Assert.True(filter.Matches(Ipv4Icmp(Host, Remote)));
+        Assert.True(filter.Matches(Ipv4Icmp(Remote, Host)));
+    }
+
+    [Fact]
+    public void DoesNotMatch_IcmpSocket_TcpPackets()
+    {
+        var filter = Filter(Socket(ConnectionType.Icmp, IPAddress.Any, 0));
+
+        Assert.False(filter.Matches(Ipv4Tcp(Host, 5555, Remote, 443)));
+        Assert.False(filter.Matches(Ipv4Tcp(Remote, 443, Host, 5555)));
+    }
+
+    [Fact]
+    public void DoesNotMatch_IcmpSocket_IcmpOfOtherAddress()
+    {
+        var other = IPAddress.Parse("10.0.0.1");
+        var filter = Filter(Socket(ConnectionType.Icmp, Host, 0));
+
+        Assert.False(filter.Matches(Ipv4Icmp(other, Remote)));
+        Assert.True(filter.Matches(Ipv4Icmp(Host, Remote)));
+    }
+
+    [Fact]
+    public void DoesNotMatch_IcmpSocket_IcmpWithoutHostAddress()
+    {
+        var filter = Filter(Socket(ConnectionType.Icmp, IPAddress.Any, 0));
+
+        Assert.False(filter.Matches(Ipv4Icmp(Remote, IPAddress.Parse("1.1.1.1"))));
     }
 
     [Fact]

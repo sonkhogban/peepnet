@@ -141,6 +141,18 @@ public sealed class CsvJournalWriterTests : IDisposable
     }
 
     [Fact]
+    public void Write_IcmpType_TypeWrittenAsIcmp()
+    {
+        using (var journal = new CsvJournalWriter(_directory, new DateTime(2026, 12, 10, 14, 5, 3)))
+        {
+            journal.Write(Record(type: ConnectionType.Icmp, remoteAddress: "8.8.8.8"), new DateTime(2026, 12, 10, 14, 6, 10));
+        }
+        var line = ReadAllLines()[1];
+
+        Assert.Equal("firefox,1234,2026-12-10 14:06:10,ICMP,8.8.8.8,,,,", line);
+    }
+
+    [Fact]
     public void Write_ProcessNameWithCommaAndQuotes_Escaped()
     {
         using (var journal = new CsvJournalWriter(_directory, new DateTime(2026, 12, 10, 14, 5, 3)))

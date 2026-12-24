@@ -47,7 +47,7 @@ public sealed class CsvJournalWriter : IDisposable
             connection.ProcessName,
             connection.Pid == 0 ? string.Empty : connection.Pid.ToString(),
             seenAt.ToString("yyyy-MM-dd HH:mm:ss"),
-            connection.Type == ConnectionType.Tcp ? "TCP" : "UDP",
+            TypeText(connection.Type),
             connection.RemoteAddress.ToString(),
             domain ?? string.Empty,
             domain is null ? string.Empty : domainSource ?? string.Empty,
@@ -57,6 +57,16 @@ public sealed class CsvJournalWriter : IDisposable
         var line = string.Join(",", fields.Select(Escape));
         _writer.WriteLine(line);
         _writer.Flush();
+    }
+
+    private static string TypeText(ConnectionType type)
+    {
+        return type switch
+        {
+            ConnectionType.Tcp => "TCP",
+            ConnectionType.Udp => "UDP",
+            _ => "ICMP"
+        };
     }
 
     private static string Escape(string field)

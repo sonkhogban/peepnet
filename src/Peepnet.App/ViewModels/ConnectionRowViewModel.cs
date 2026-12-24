@@ -46,13 +46,19 @@ public partial class ConnectionRowViewModel : ViewModelBase
 
     public int Pid => Record.Pid;
 
-    public string Local => $"{Record.LocalAddress}:{Record.LocalPort}";
+    public string Local => Record.Type == ConnectionType.Icmp
+        ? Record.LocalAddress.ToString()
+        : $"{Record.LocalAddress}:{Record.LocalPort}";
 
     public string RemoteAddressText => Record.HasRemote ? Record.RemoteAddress.ToString() : "—";
 
-    public string RemotePortText => Record.HasRemote ? Record.RemotePort.ToString() : "—";
+    public string RemotePortText => Record.Type == ConnectionType.Icmp || !Record.HasRemote
+        ? "—"
+        : Record.RemotePort.ToString();
 
-    public string RemoteFull => Record.HasRemote ? $"{Record.RemoteAddress}:{Record.RemotePort}" : "—";
+    public string RemoteFull => Record.Type == ConnectionType.Icmp
+        ? RemoteAddressText
+        : Record.HasRemote ? $"{Record.RemoteAddress}:{Record.RemotePort}" : "—";
 
     private string _domainText = "—";
 
@@ -70,7 +76,12 @@ public partial class ConnectionRowViewModel : ViewModelBase
         private set => SetProperty(ref _ptrText, value);
     }
 
-    public string TypeText => Record.Type == ConnectionType.Tcp ? "TCP" : "UDP";
+    public string TypeText => Record.Type switch
+    {
+        ConnectionType.Tcp => "TCP",
+        ConnectionType.Udp => "UDP",
+        _ => "ICMP"
+    };
 
     public string StateText => IsRemoved ? Localizer.Get(StringKey.StateClosed) : Localizer.StateOf(Record.State);
 

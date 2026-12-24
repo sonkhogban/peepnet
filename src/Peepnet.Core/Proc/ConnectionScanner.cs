@@ -10,6 +10,8 @@ public sealed class ConnectionScanner
         ("tcp6", ConnectionType.Tcp),
         ("udp", ConnectionType.Udp),
         ("udp6", ConnectionType.Udp),
+        ("raw", ConnectionType.Icmp),
+        ("raw6", ConnectionType.Icmp),
     };
 
     private readonly IProcFileSystem _fileSystem;

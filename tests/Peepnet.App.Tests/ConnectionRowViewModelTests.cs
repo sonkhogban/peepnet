@@ -17,6 +17,22 @@ public sealed class ConnectionRowViewModelTests
     }
 
     [Fact]
+    public void IcmpRow_TypeIcmpNoPortsRemoteAddressOnly()
+    {
+        var record = new ConnectionRecord(
+            1, "ping", "/usr/bin/ping", ConnectionType.Icmp,
+            IPAddress.Any, 0, IPAddress.Parse("8.8.8.8"), 0,
+            null, 42);
+        var row = new ConnectionRowViewModel(record, DateTime.Now);
+
+        Assert.Equal("ICMP", row.TypeText);
+        Assert.Equal("8.8.8.8", row.RemoteAddressText);
+        Assert.Equal("—", row.RemotePortText);
+        Assert.Equal("8.8.8.8", row.RemoteFull);
+        Assert.Equal("0.0.0.0", row.Local);
+    }
+
+    [Fact]
     public void DomainText_DefaultsToDash()
     {
         Assert.Equal("—", Row().DomainText);

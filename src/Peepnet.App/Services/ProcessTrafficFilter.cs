@@ -14,6 +14,7 @@ public sealed class ProcessTrafficFilter
 {
     private const byte TcpProtocol = 6;
     private const byte UdpProtocol = 17;
+    private const byte IcmpProtocol = 1;
     private const int Ipv6HeaderLength = 40;
 
     private readonly Func<IPAddress[]> _hostAddresses;
@@ -29,7 +30,7 @@ public sealed class ProcessTrafficFilter
     public void Update(IEnumerable<ConnectionRecord> records)
     {
         _endpoints = records
-            .Select(record => new Endpoint(Normalize(record.LocalAddress), record.LocalPort, record.Type == ConnectionType.Tcp))
+            .Select(record => new Endpoint(Normalize(record.LocalAddress), record.LocalPort, ToProtocol(record.Type)))
             .ToArray();
         _hostAddressSet = _hostAddresses().Select(Normalize).ToHashSet();
     }
@@ -46,14 +47,21 @@ public sealed class ProcessTrafficFilter
         {
             return false;
         }
-        var (isTcp, source, destination, sourcePort, destinationPort) = transport.Value;
+        var (protocol, source, destination, sourcePort, destinationPort) = transport.Value;
         foreach (var endpoint in _endpoints)
         {
-            if (endpoint.IsTcp != isTcp)
+            if (endpoint.Protocol != protocol)
             {
                 continue;
             }
-            if (IsLocalEnd(endpoint, source, sourcePort) || IsLocalEnd(endpoint, destination, destinationPort))
+            if (protocol == IcmpProtocol)
+            {
+                if (IsLocalAddress(endpoint, source) || IsLocalAddress(endpoint, destination))
+                {
+                    return true;
+                }
+            }
+            else if (IsLocalEnd(endpoint, source, sourcePort) || IsLocalEnd(endpoint, destination, destinationPort))
             {
                 return true;
             }
@@ -67,6 +75,11 @@ public sealed class ProcessTrafficFilter
         {
             return false;
         }
+        return IsLocalAddress(endpoint, packetAddress);
+    }
+
+    private bool IsLocalAddress(Endpoint endpoint, IPAddress packetAddress)
+    {
         var address = Normalize(packetAddress);
         if (IsWildcard(endpoint.Address))
         {
@@ -75,32 +88,32 @@ public sealed class ProcessTrafficFilter
         return endpoint.Address.Equals(address);
     }
 
-    private static (bool IsTcp, IPAddress Source, IPAddress Destination, int SourcePort, int DestinationPort)? ParseTransport(byte[] packet)
+    private static (byte Protocol, IPAddress Source, IPAddress Destination, int SourcePort, int DestinationPort)? ParseTransport(byte[] packet)
     {
         var version = packet[0] >> 4;
         return version == 4 ? ParseIpv4(packet) : version == 6 ? ParseIpv6(packet) : null;
     }
 
-    private static (bool, IPAddress, IPAddress, int, int)? ParseIpv4(byte[] packet)
+    private static (byte, IPAddress, IPAddress, int, int)? ParseIpv4(byte[] packet)
     {
         var headerLength = (packet[0] & 0x0F) * 4;
-        if (headerLength < 20 || packet.Length < headerLength + 4)
+        if (headerLength < 20 || packet.Length < headerLength)
         {
             return null;
         }
         var protocol = packet[9];
-        if (protocol is not (TcpProtocol or UdpProtocol))
+        if (protocol is not (TcpProtocol or UdpProtocol or IcmpProtocol))
         {
             return null;
         }
         var source = new IPAddress(packet[12..16]);
         var destination = new IPAddress(packet[16..20]);
-        return ReadPorts(packet, headerLength, protocol == TcpProtocol, source, destination);
+        return ReadTransport(packet, headerLength, protocol, source, destination);
     }
 
-    private static (bool, IPAddress, IPAddress, int, int)? ParseIpv6(byte[] packet)
+    private static (byte, IPAddress, IPAddress, int, int)? ParseIpv6(byte[] packet)
     {
-        if (packet.Length < Ipv6HeaderLength + 4)
+        if (packet.Length < Ipv6HeaderLength)
         {
             return null;
         }
@@ -115,25 +128,39 @@ public sealed class ProcessTrafficFilter
             nextHeader = packet[position];
             position += (packet[position + 1] + 1) * 8;
         }
-        if (nextHeader is not (TcpProtocol or UdpProtocol) || position + 4 > packet.Length)
+        if (nextHeader is not (TcpProtocol or UdpProtocol or IcmpProtocol) || position > packet.Length)
         {
             return null;
         }
         var source = new IPAddress(packet[8..24]);
         var destination = new IPAddress(packet[24..40]);
-        return ReadPorts(packet, position, nextHeader == TcpProtocol, source, destination);
+        return ReadTransport(packet, position, nextHeader, source, destination);
     }
 
-    private static (bool, IPAddress, IPAddress, int, int)? ReadPorts(
-        byte[] packet, int offset, bool isTcp, IPAddress source, IPAddress destination)
+    private static (byte, IPAddress, IPAddress, int, int)? ReadTransport(
+        byte[] packet, int offset, byte protocol, IPAddress source, IPAddress destination)
     {
+        if (protocol is not (TcpProtocol or UdpProtocol))
+        {
+            return (protocol, source, destination, 0, 0);
+        }
         if (offset + 4 > packet.Length)
         {
             return null;
         }
         var sourcePort = (packet[offset] << 8) | packet[offset + 1];
         var destinationPort = (packet[offset + 2] << 8) | packet[offset + 3];
-        return (isTcp, source, destination, sourcePort, destinationPort);
+        return (protocol, source, destination, sourcePort, destinationPort);
+    }
+
+    private static byte ToProtocol(ConnectionType type)
+    {
+        return type switch
+        {
+            ConnectionType.Tcp => TcpProtocol,
+            ConnectionType.Udp => UdpProtocol,
+            _ => IcmpProtocol
+        };
     }
 
     private static bool IsWildcard(IPAddress address)
@@ -161,5 +188,5 @@ public sealed class ProcessTrafficFilter
         }
     }
 
-    private sealed record Endpoint(IPAddress Address, int Port, bool IsTcp);
+    private sealed record Endpoint(IPAddress Address, int Port, byte Protocol);
 }

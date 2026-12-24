@@ -4,5 +4,5 @@ namespace Peepnet.Core;
 public static class PeepnetInfo
 {
     /// <summary>Версия ядра в формате SemVer.</summary>
-    public const string Version = "1.0.0";
+    public const string Version = "1.1.0";
 }

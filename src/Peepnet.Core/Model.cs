@@ -5,7 +5,8 @@ namespace Peepnet.Core;
 public enum ConnectionType
 {
     Tcp,
-    Udp
+    Udp,
+    Icmp
 }
 
 public enum TcpState
@@ -39,7 +40,7 @@ public sealed record ConnectionRecord(
     string? FlowKey = null)
 {
     public bool HasRemote =>
-        RemotePort != 0
-        && !RemoteAddress.Equals(IPAddress.Any)
-        && !RemoteAddress.Equals(IPAddress.IPv6Any);
+        !RemoteAddress.Equals(IPAddress.Any)
+        && !RemoteAddress.Equals(IPAddress.IPv6Any)
+        && (Type == ConnectionType.Icmp || RemotePort != 0);
 }
