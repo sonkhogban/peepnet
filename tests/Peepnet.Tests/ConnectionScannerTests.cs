@@ -135,6 +135,52 @@ public class ConnectionScannerTests
     }
 
     [Fact]
+    public void Scan_IcmpTable_PingSocketWithRemote_IcmpRecord()
+    {
+        var fileSystem = BuildFirefoxProc();
+        fileSystem.AddFile("/proc/net/icmp", Line("00000000:1C9F", "08080808:0000", "01", "999"));
+
+        var records = new ConnectionScanner(fileSystem, "/proc").Scan();
+
+        var record = Assert.Single(records);
+        Assert.Equal(ConnectionType.Icmp, record.Type);
+        Assert.Equal("firefox", record.ProcessName);
+        Assert.Equal(IPAddress.Any, record.LocalAddress);
+        Assert.Equal(7327, record.LocalPort);
+        Assert.Equal(IPAddress.Parse("8.8.8.8"), record.RemoteAddress);
+        Assert.Equal(0, record.RemotePort);
+        Assert.True(record.HasRemote);
+    }
+
+    [Fact]
+    public void Scan_Icmp6Table_PingSocket_IcmpRecord()
+    {
+        var fileSystem = BuildFirefoxProc();
+        fileSystem.AddFile(
+            "/proc/net/icmp6",
+            Line("00000000000000000000000000000000:0000", "0000000000000000FFFF000008080808:0000", "01", "999"));
+
+        var records = new ConnectionScanner(fileSystem, "/proc").Scan();
+
+        var record = Assert.Single(records);
+        Assert.Equal(ConnectionType.Icmp, record.Type);
+        Assert.Equal(IPAddress.Parse("8.8.8.8"), record.RemoteAddress);
+        Assert.True(record.HasRemote);
+    }
+
+    [Fact]
+    public void Scan_IcmpTableUnconnected_NoRemote()
+    {
+        var fileSystem = BuildFirefoxProc();
+        fileSystem.AddFile("/proc/net/icmp", Line("00000000:1C9F", "00000000:0000", "01", "999"));
+
+        var records = new ConnectionScanner(fileSystem, "/proc").Scan();
+
+        var record = Assert.Single(records);
+        Assert.False(record.HasRemote);
+    }
+
+    [Fact]
     public void Scan_RawSocketUnconnected_NoRemote()
     {
         var fileSystem = BuildFirefoxProc();

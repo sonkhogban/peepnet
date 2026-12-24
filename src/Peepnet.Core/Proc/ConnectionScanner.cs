@@ -10,6 +10,8 @@ public sealed class ConnectionScanner
         ("tcp6", ConnectionType.Tcp),
         ("udp", ConnectionType.Udp),
         ("udp6", ConnectionType.Udp),
+        ("icmp", ConnectionType.Icmp),
+        ("icmp6", ConnectionType.Icmp),
         ("raw", ConnectionType.Icmp),
         ("raw6", ConnectionType.Icmp),
     };

@@ -27,6 +27,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly GeoIpUpdater _geoIpUpdater = new();
     private readonly PcapRecorder _recorder = new();
     private readonly ContainerFlowSource _containerFlowSource = new(new RealProcFileSystem(), netlink: new ConntrackNetlinkReader());
+    private readonly ConntrackFlowPump _flowPump;
     private readonly DockerContainerNames _dockerNames = new();
     private readonly List<ConnectionRowViewModel> _rows = new();
     private readonly Dictionary<(string Name, int Pid), ProcessGroupViewModel> _groupIndex = new();
@@ -173,6 +174,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             _sniffedCache.Import(savedDomains);
         }
         DebugLog.Info($"dns-кэш: загружено записей: {savedDomains.Count}, файл: {AppPaths.DnsCachePath}");
+        _flowPump = new ConntrackFlowPump(new ConntrackEventReader(), new RealProcFileSystem());
         if (AppPaths.TryGetSavedSessionDirectory(out var savedDirectory))
         {
             StartSession(savedDirectory);
@@ -183,6 +185,11 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
         _ = CheckFolderSizeAsync();
         _sniffer = StartSniffer();
+        if (!_flowPump.Start())
+        {
+            DebugLog.Info("события conntrack: подписка не удалась, короткоживущие соединения видит только опрос: "
+                + (_flowPump.LastFailure ?? "причина неизвестна"));
+        }
         DebugLog.Info($"запуск: peepnet {PeepnetInfo.Version}, root={Posix.IsRunningAsRoot()}, язык={Localizer.Language}");
         RebuildInterfaceMenu();
         RebuildNotificationMenu();
@@ -205,7 +212,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             domainLookup: LookupDomain,
             geoLookup: GeoColumnsForJournal,
             ptrLookup: _domainCache.Resolve,
-            containerScanner: _containerFlowSource.Scan);
+            containerScanner: _containerFlowSource.Scan,
+            eventRecords: _flowPump.ConsumePending);
         DebugLog.Info($"папка сеанса: {directory}, журнал: {_monitor.JournalPath}");
         OnPropertyChanged(nameof(JournalLabel));
         OnPropertyChanged(nameof(IsSessionStarted));
@@ -1403,6 +1411,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         _sniffer?.Dispose();
         _recorder.Dispose();
         _dockerNames.Dispose();
+        _flowPump.Dispose();
         _geoIp.Dispose();
     }
 }

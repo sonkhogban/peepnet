@@ -100,6 +100,92 @@ public sealed class ConnectionMonitorTests : IDisposable
     }
 
     [Fact]
+    public void Poll_EventRecordOfShortLivedConnection_WrittenToJournal()
+    {
+        var pending = new List<ConnectionRecord>();
+        using var monitor = new ConnectionMonitor(
+            BuildFirefoxProc(),
+            "/proc",
+            _directory,
+            SessionStarted,
+            clock: () => Now,
+            eventRecords: () => pending.ToList());
+
+        monitor.Poll();
+        pending.Add(new ConnectionRecord(
+            1234, "curl", "/usr/bin/curl", ConnectionType.Tcp,
+            IPAddress.Parse("192.168.1.5"), 40000, IPAddress.Parse("1.2.3.4"), 443,
+            TcpState.Established, 777));
+        var events = monitor.Poll();
+        pending.Clear();
+
+        var appeared = Assert.Single(events);
+        Assert.Equal(ConnectionChange.Appeared, appeared.Change);
+        Assert.Equal(777, appeared.Connection.Inode);
+        Assert.Equal("curl", appeared.Connection.ProcessName);
+        var lines = ReadJournal(monitor.JournalPath);
+        Assert.Equal(2, lines.Length);
+        Assert.Equal("curl,1234,2026-12-10 14:01:00,TCP,1.2.3.4,,,,", lines[1]);
+    }
+
+    [Fact]
+    public void Poll_EventRecordRepeatedByScan_NoDuplicate()
+    {
+        var fileSystem = BuildFirefoxProc();
+        fileSystem.AddFile("/proc/net/tcp", Line("0100007F:C350", "04030201:01BB", "01", "999"));
+        var pending = new List<ConnectionRecord>
+        {
+            new(
+                1234, "firefox", "/usr/bin/firefox", ConnectionType.Tcp,
+                IPAddress.Parse("127.0.0.1"), 50000, IPAddress.Parse("1.2.3.4"), 443,
+                TcpState.Established, 999)
+        };
+        using var monitor = new ConnectionMonitor(
+            fileSystem,
+            "/proc",
+            _directory,
+            SessionStarted,
+            clock: () => Now,
+            eventRecords: () => pending.ToList());
+
+        var events = monitor.Poll();
+        pending.Clear();
+        var second = monitor.Poll();
+
+        var appeared = Assert.Single(events);
+        Assert.Equal(ConnectionChange.Appeared, appeared.Change);
+        Assert.Empty(second);
+        Assert.Equal(2, ReadJournal(monitor.JournalPath).Length);
+    }
+
+    [Fact]
+    public void Poll_EventRecordDisappears_ClosedNextPoll()
+    {
+        var pending = new List<ConnectionRecord>
+        {
+            new(
+                1234, "curl", "/usr/bin/curl", ConnectionType.Tcp,
+                IPAddress.Parse("192.168.1.5"), 40000, IPAddress.Parse("1.2.3.4"), 443,
+                TcpState.Established, 777)
+        };
+        using var monitor = new ConnectionMonitor(
+            BuildFirefoxProc(),
+            "/proc",
+            _directory,
+            SessionStarted,
+            clock: () => Now,
+            eventRecords: () => pending.ToList());
+
+        monitor.Poll();
+        pending.Clear();
+        var events = monitor.Poll();
+
+        var disappeared = Assert.Single(events);
+        Assert.Equal(ConnectionChange.Disappeared, disappeared.Change);
+        Assert.Equal(2, ReadJournal(monitor.JournalPath).Length);
+    }
+
+    [Fact]
     public void JournalPath_FileNamedWithSessionStart()
     {
         using var monitor = BuildMonitor(BuildFirefoxProc());
