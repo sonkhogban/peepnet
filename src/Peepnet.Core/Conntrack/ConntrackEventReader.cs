@@ -127,7 +127,8 @@ public sealed class ConntrackEventReader : IConntrackEventSource, IDisposable
             // буфер меньше запрошенного — не критично, работаем с тем, что дал ядро
         }
         var timeout = new byte[16];
-        BinaryPrimitives.WriteInt64LittleEndian(timeout, (long)ReceiveTimeout.TotalMilliseconds);
+        BinaryPrimitives.WriteInt64LittleEndian(timeout, (long)ReceiveTimeout.TotalSeconds);
+        BinaryPrimitives.WriteInt64LittleEndian(timeout.AsSpan(8), ReceiveTimeout.Milliseconds * 1000);
         if (setsockopt(fd, SolSocket, SoRcvTimeo, timeout, (uint)timeout.Length) < 0)
         {
             var failure = DescribeErrno("настройка таймаута приёма", Marshal.GetLastWin32Error());

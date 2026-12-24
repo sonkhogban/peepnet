@@ -190,6 +190,10 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             DebugLog.Info("события conntrack: подписка не удалась, короткоживущие соединения видит только опрос: "
                 + (_flowPump.LastFailure ?? "причина неизвестна"));
         }
+        else
+        {
+            DebugLog.Info("события conntrack: подписка работает");
+        }
         DebugLog.Info($"запуск: peepnet {PeepnetInfo.Version}, root={Posix.IsRunningAsRoot()}, язык={Localizer.Language}");
         RebuildInterfaceMenu();
         RebuildNotificationMenu();

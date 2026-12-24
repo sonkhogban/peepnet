@@ -25,6 +25,20 @@ public sealed class ConntrackFlowPump : IDisposable
 
     internal TimeSpan ScanInterval { get; set; } = TimeSpan.FromMilliseconds(100);
 
+    /// <summary>Период строки счётчиков в debug.log.</summary>
+    internal static readonly TimeSpan StatsInterval = TimeSpan.FromSeconds(30);
+
+    /// <summary>Событий забрано с момента старта. Для диагностики.</summary>
+    internal long TotalEvents { get; private set; }
+
+    /// <summary>Записей передано монитору с момента старта. Для диагностики.</summary>
+    internal long TotalRecords { get; private set; }
+
+    /// <summary>Потерянных событий из-за переполнения буфера ядра.</summary>
+    internal long TotalLost => _source is ConntrackEventReader reader ? reader.LostEvents : 0;
+
+    private DateTime _lastStatsAt = DateTime.UtcNow;
+
     /// <summary>Причина, по которой события недоступны. null — подписка работает или не запускалась.</summary>
     public string? LastFailure => _source is ConntrackEventReader reader ? reader.LastFailure : null;
 
@@ -95,6 +109,11 @@ public sealed class ConntrackFlowPump : IDisposable
             {
                 DebugLog.Info("события conntrack: сбой обработки: " + DebugLog.Describe(ex));
             }
+            if (DateTime.UtcNow - _lastStatsAt >= StatsInterval)
+            {
+                _lastStatsAt = DateTime.UtcNow;
+                DebugLog.Info($"события conntrack: событий {TotalEvents}, записей {TotalRecords}, потерь {TotalLost}");
+            }
             Thread.Sleep(ScanInterval);
         }
     }
@@ -107,12 +126,14 @@ public sealed class ConntrackFlowPump : IDisposable
         {
             return;
         }
+        TotalEvents += flows.Count;
         var candidates = flows.Where(flow => flow.Type is ConnectionType.Tcp or ConnectionType.Udp).ToList();
         if (candidates.Count == 0)
         {
             return;
         }
         var sockets = _scanner.Scan();
+        var added = 0;
         lock (_gate)
         {
             foreach (var flow in candidates)
@@ -120,9 +141,11 @@ public sealed class ConntrackFlowPump : IDisposable
                 if (MatchSocket(sockets, flow) is { } record)
                 {
                     _pending.Add(record);
+                    added++;
                 }
             }
         }
+        TotalRecords += added;
     }
 
     /// <summary>Ищет сокет, совпадающий с потоком в любом направлении.</summary>

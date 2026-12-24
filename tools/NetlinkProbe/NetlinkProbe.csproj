@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Peepnet.Core\Peepnet.Core.csproj" />
+    <ProjectReference Include="..\..\src\Peepnet.App\Peepnet.App.csproj" />
   </ItemGroup>
 </Project>

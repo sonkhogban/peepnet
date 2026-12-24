@@ -191,6 +191,27 @@ public sealed class ConntrackFlowPumpTests : IDisposable
         Assert.Empty(second);
     }
 
+    [Fact]
+    public void ProcessBatch_CountersTrackEventsAndRecords()
+    {
+        BuildFirefoxProc();
+        _proc.AddFile("/proc/net/tcp", Line("0501A8C0:9C40", "04030201:01BB", "999"));
+        _source.Enqueue(Flow(
+            ConnectionType.Tcp,
+            IPAddress.Parse("192.168.1.5"), 40000,
+            IPAddress.Parse("1.2.3.4"), 443));
+        _source.Enqueue(Flow(
+            ConnectionType.Udp,
+            IPAddress.Parse("192.168.1.5"), 40001,
+            IPAddress.Parse("8.8.8.8"), 53));
+        _pump.ProcessBatch();
+        _pump.ConsumePending();
+
+        Assert.Equal(2, _pump.TotalEvents);
+        Assert.Equal(1, _pump.TotalRecords);
+        Assert.Equal(0, _pump.TotalLost);
+    }
+
     private sealed class FakeEventSource : IConntrackEventSource
     {
         private readonly Queue<ConntrackFlow> _flows = new();
