@@ -7,3 +7,5 @@ Exec=pkexec /usr/bin/peepnet
 Icon=peepnet
 Terminal=false
 Categories=Network;
+Keywords=network;monitor;traffic;pcap;connections;
+Keywords[ru]=сеть;мониторинг;трафик;соединения;
