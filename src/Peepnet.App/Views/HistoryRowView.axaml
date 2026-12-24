@@ -1,0 +1,20 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Peepnet.App.ViewModels"
+             x:Class="Peepnet.App.Views.HistoryRowView"
+             x:DataType="vm:HistoryRowViewModel">
+
+    <Border Padding="8,3">
+        <Grid ColumnDefinitions="1.5*,56,148,44,1.2*,1.6*,96,0.9*,1.1*">
+            <TextBlock Text="{Binding ProcessName}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1" Text="{Binding Pid}" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="2" Text="{Binding SeenAt}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="3" Text="{Binding Type}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="4" Text="{Binding RemoteAddress}" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="5" Text="{Binding Domain}" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="6" Text="{Binding DomainSource}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="7" Text="{Binding Country}" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="8" Text="{Binding Organization}" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+        </Grid>
+    </Border>
+</UserControl>

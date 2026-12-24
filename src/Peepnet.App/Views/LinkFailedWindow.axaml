@@ -1,0 +1,19 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Peepnet.App.Views.LinkFailedWindow"
+        CanResize="False"
+        SizeToContent="Height"
+        Width="500"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Icon="/Assets/peepnet.ico">
+
+    <StackPanel Margin="24" Spacing="14">
+        <TextBlock x:Name="MessageText" TextWrapping="Wrap"/>
+        <TextBox x:Name="UrlBox" IsReadOnly="True" TextWrapping="Wrap"/>
+        <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
+            <Button x:Name="CopyButton" Click="OnCopyClick" MinWidth="150"/>
+            <Button x:Name="CloseButton" Click="OnCloseClick" MinWidth="90"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

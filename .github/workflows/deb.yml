@@ -1,0 +1,59 @@
+name: Пакет .deb
+
+on:
+  push:
+    branches: [main, deb]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deb:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Получить код
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Установить .NET 8
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: 8.0.x
+      - name: Установить инструменты
+        run: sudo apt-get update && sudo apt-get install -y lintian desktop-file-utils libxml2-utils
+      - name: Публикация
+        run: dotnet publish src/Peepnet.App/Peepnet.App.csproj -c Release -r linux-x64 --self-contained true -o publish/linux-x64
+      - name: Собрать пакет
+        run: |
+          chmod +x tools/deb/build.sh
+          tools/deb/build.sh publish/linux-x64 dist
+      - name: Проверить метаданные пакета
+        run: |
+          dpkg-deb --info dist/*.deb
+          lintian --fail-on error dist/*.deb
+          desktop-file-validate tools/deb/peepnet.desktop
+          xmllint --noout tools/deb/io.github.sonkhogban.peepnet.policy
+      - name: Пробная установка
+        run: |
+          sudo apt-get install -y ./dist/peepnet_*_amd64.deb
+          dpkg-query -W -f='${Package} ${Version} ${Status}\n' peepnet
+          dpkg -L peepnet
+          ls -l /usr/bin/peepnet /usr/lib/peepnet/Peepnet.App
+          ls -l /usr/share/applications/peepnet.desktop /usr/share/polkit-1/actions/io.github.sonkhogban.peepnet.policy
+          dpkg-query -W -f='${Package} ${Status}\n' libpcap0.8 libpcap0.8t64 libgtk-3-0 libgtk-3-0t64 pkexec | cat
+          ldconfig -p | grep 'libpcap\.so\.0\.8' || { echo "libpcap нет в кэше ldconfig"; exit 1; }
+          for f in /usr/lib/peepnet/*.so /usr/lib/peepnet/Peepnet.App; do
+            case "$f" in
+              /usr/lib/peepnet/libcoreclrtraceptprovider.so) continue ;;
+            esac
+            missing=$(ldd "$f" 2>/dev/null | grep "not found" || true)
+            if [ -n "$missing" ]; then
+              echo "не найдены библиотеки: $f"
+              echo "$missing"
+              exit 1
+            fi
+          done
+          echo "проверки установки пройдены"
+      - name: Отдать пакет
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: peepnet-deb
+          path: dist/*.deb

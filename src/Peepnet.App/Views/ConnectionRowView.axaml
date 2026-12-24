@@ -1,0 +1,23 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Peepnet.App.ViewModels"
+             x:Class="Peepnet.App.Views.ConnectionRowView"
+             x:DataType="vm:ConnectionRowViewModel">
+
+    <Border x:Name="Root"
+            Classes="connRow"
+            Tapped="OnTapped"
+            DoubleTapped="OnDoubleTapped"
+            Padding="8,4">
+        <Grid ColumnDefinitions="1.35*,1.2*,0.8*,1.05*,1.5*,0.6*,0.55*,1.1*">
+            <TextBlock Text="{Binding Local}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1" Text="{Binding RemoteAddressText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="2" Text="{Binding CountryText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="3" Text="{Binding OrganizationText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="4" Text="{Binding DomainText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="5" Text="{Binding RemotePortText}" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="6" Text="{Binding TypeText}" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="7" Text="{Binding StateText}" VerticalAlignment="Center"/>
+        </Grid>
+    </Border>
+</UserControl>

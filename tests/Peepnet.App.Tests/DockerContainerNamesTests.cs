@@ -1,0 +1,111 @@
+using System.Net;
+using System.Text;
+using Peepnet.App;
+using Xunit;
+
+namespace Peepnet.App.Tests;
+
+public sealed class DockerContainerNamesTests
+{
+    private static HttpClient Http(string json) =>
+        new(new FakeHandler(json)) { BaseAddress = new Uri("http://docker/") };
+
+    private static readonly string Json = """
+        [
+          {
+            "Id": "abcdef1234567890abcdef1234567890abcdef1234567890",
+            "Names": ["/web"],
+            "NetworkSettings": {
+              "Networks": {
+                "bridge": { "IPAddress": "172.17.0.2" }
+              }
+            }
+          },
+          {
+            "Id": "1234567890abcdef1234567890abcdef1234567890abcdef12",
+            "Names": ["/mail"],
+            "NetworkSettings": {
+              "Networks": {
+                "bridge": { "IPAddress": "172.17.0.3" },
+                "custom": { "IPAddress": "172.18.0.5" }
+              }
+            }
+          }
+        ]
+        """;
+
+    [Fact]
+    public async Task ReadNamesAsync_MapsEveryContainerAddress()
+    {
+        using var docker = new DockerContainerNames(Http(Json));
+
+        var names = await docker.ReadNamesAsync();
+
+        Assert.True(docker.IsAvailable);
+        Assert.Equal(3, names.Count);
+        Assert.Equal("web", names[IPAddress.Parse("172.17.0.2")]);
+        Assert.Equal("mail", names[IPAddress.Parse("172.17.0.3")]);
+        Assert.Equal("mail", names[IPAddress.Parse("172.18.0.5")]);
+    }
+
+    [Fact]
+    public async Task ReadNamesAsync_EmptyList_EmptyMap()
+    {
+        using var docker = new DockerContainerNames(Http("[]"));
+
+        var names = await docker.ReadNamesAsync();
+
+        Assert.Empty(names);
+    }
+
+    [Fact]
+    public async Task ReadNamesAsync_BrokenJson_EmptyMap()
+    {
+        using var docker = new DockerContainerNames(Http("не json"));
+
+        var names = await docker.ReadNamesAsync();
+
+        Assert.Empty(names);
+    }
+
+    [Fact]
+    public async Task ReadNamesAsync_HttpError_EmptyMap()
+    {
+        using var docker = new DockerContainerNames(Http("<html>500</html>"));
+
+        var names = await docker.ReadNamesAsync();
+
+        Assert.Empty(names);
+    }
+
+    [Fact]
+    public async Task ReadNamesAsync_WithoutDocker_EmptyMapAndUnavailable()
+    {
+        var missingSocket = Path.Combine(Path.GetTempPath(), "peepnet-tests-no-docker.sock");
+        using var docker = new DockerContainerNames(socketPath: missingSocket);
+
+        var names = await docker.ReadNamesAsync();
+
+        Assert.Empty(names);
+        Assert.False(docker.IsAvailable);
+    }
+
+    private sealed class FakeHandler : HttpMessageHandler
+    {
+        private readonly string _response;
+
+        public FakeHandler(string response)
+        {
+            _response = response;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellation)
+        {
+            var content = new StringContent(_response, Encoding.UTF8, "application/json");
+            var message = _response.StartsWith("[")
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = content }
+                : new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = content };
+            return Task.FromResult(message);
+        }
+    }
+}

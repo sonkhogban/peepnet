@@ -1,0 +1,427 @@
+using System.Net;
+using Peepnet.Core;
+using Xunit;
+
+namespace Peepnet.Tests;
+
+public sealed class ConnectionMonitorTests : IDisposable
+{
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), "peepnet-tests-" + Guid.NewGuid());
+    private static readonly DateTime SessionStarted = new(2026, 12, 10, 14, 0, 0);
+    private static readonly DateTime Now = new(2026, 12, 10, 14, 1, 0);
+
+    private static string Line(string local, string remote, string state, string inode) =>
+        $"  30: {local} {remote} {state} 00000000:00000000 02:0007C1D8 00000000     0        0 {inode} 1 0000000000000000 0";
+
+    private static FakeProcFileSystem BuildFirefoxProc()
+    {
+        var fileSystem = new FakeProcFileSystem();
+        fileSystem.AddDirectory("/proc", "1234");
+        fileSystem.AddFile("/proc/1234/comm", "firefox");
+        fileSystem.AddLink("/proc/1234/exe", "/usr/bin/firefox");
+        fileSystem.AddDirectory("/proc/1234/fd", "7");
+        fileSystem.AddLink("/proc/1234/fd/7", "socket:[999]");
+        return fileSystem;
+    }
+
+    private ConnectionMonitor BuildMonitor(FakeProcFileSystem fileSystem) =>
+        new(fileSystem, "/proc", _directory, SessionStarted, () => Now);
+
+    private static string[] ReadJournal(string path)
+    {
+        using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var reader = new StreamReader(stream);
+        var lines = new List<string>();
+        while (reader.ReadLine() is { } line)
+        {
+            lines.Add(line);
+        }
+        return lines.ToArray();
+    }
+
+    [Fact]
+    public void Poll_NewConnectionWithRemote_WrittenToJournal()
+    {
+        var fileSystem = BuildFirefoxProc();
+        fileSystem.AddFile("/proc/net/tcp", Line("0100007F:C350", "04030201:01BB", "01", "999"));
+        using var monitor = BuildMonitor(fileSystem);
+
+        var events = monitor.Poll();
+
+        var appeared = Assert.Single(events);
+        Assert.Equal(ConnectionChange.Appeared, appeared.Change);
+        var lines = ReadJournal(monitor.JournalPath);
+        Assert.Equal(2, lines.Length);
+        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,,,,", lines[1]);
+    }
+
+    [Fact]
+    public void Poll_SecondPollWithoutChanges_NoNewJournalRows()
+    {
+        var fileSystem = BuildFirefoxProc();
+        fileSystem.AddFile("/proc/net/tcp", Line("0100007F:C350", "04030201:01BB", "01", "999"));
+        using var monitor = BuildMonitor(fileSystem);
+        monitor.Poll();
+
+        var events = monitor.Poll();
+
+        Assert.Empty(events);
+        Assert.Equal(2, ReadJournal(monitor.JournalPath).Length);
+    }
+
+    [Fact]
+    public void Poll_ListenerWithoutRemote_EventButNoJournalRow()
+    {
+        var fileSystem = BuildFirefoxProc();
+        fileSystem.AddFile("/proc/net/tcp", Line("0100007F:C350", "00000000:0000", "0A", "999"));
+        using var monitor = BuildMonitor(fileSystem);
+
+        var events = monitor.Poll();
+
+        Assert.Single(events);
+        Assert.Single(ReadJournal(monitor.JournalPath));
+    }
+
+    [Fact]
+    public void Poll_ConnectionClosed_DisappearedEvent()
+    {
+        var fileSystem = BuildFirefoxProc();
+        fileSystem.AddFile("/proc/net/tcp", Line("0100007F:C350", "04030201:01BB", "01", "999"));
+        using var monitor = BuildMonitor(fileSystem);
+        monitor.Poll();
+        fileSystem.AddFile("/proc/net/tcp");
+
+        var events = monitor.Poll();
+
+        var disappeared = Assert.Single(events);
+        Assert.Equal(ConnectionChange.Disappeared, disappeared.Change);
+        Assert.Equal(999, disappeared.Connection.Inode);
+        Assert.Equal(2, ReadJournal(monitor.JournalPath).Length);
+    }
+
+    [Fact]
+    public void JournalPath_FileNamedWithSessionStart()
+    {
+        using var monitor = BuildMonitor(BuildFirefoxProc());
+
+        Assert.Equal(
+            Path.Combine(_directory, "peepnet-2026-12-10_14-00-00.csv"),
+            monitor.JournalPath);
+    }
+
+    [Fact]
+    public void Poll_TwoNewConnections_BothWrittenToJournal()
+    {
+        var fileSystem = new FakeProcFileSystem();
+        fileSystem.AddDirectory("/proc", "1234");
+        fileSystem.AddFile("/proc/1234/comm", "firefox");
+        fileSystem.AddLink("/proc/1234/exe", "/usr/bin/firefox");
+        fileSystem.AddDirectory("/proc/1234/fd", "7", "8");
+        fileSystem.AddLink("/proc/1234/fd/7", "socket:[999]");
+        fileSystem.AddLink("/proc/1234/fd/8", "socket:[888]");
+        fileSystem.AddFile(
+            "/proc/net/tcp",
+            Line("0100007F:C350", "04030201:01BB", "01", "999"),
+            Line("0100007F:C351", "05060708:01BB", "01", "888"));
+        using var monitor = BuildMonitor(fileSystem);
+
+        monitor.Poll();
+
+        var lines = ReadJournal(monitor.JournalPath);
+        Assert.Equal(3, lines.Length);
+        Assert.Contains("1.2.3.4", lines[1]);
+        Assert.Contains("8.7.6.5", lines[2]);
+    }
+
+    [Fact]
+    public void Poll_DomainLookupKnown_DomainWrittenToJournal()
+    {
+        var fileSystem = BuildFirefoxProc();
+        fileSystem.AddFile("/proc/net/tcp", Line("0100007F:C350", "04030201:01BB", "01", "999"));
+        using var monitor = new ConnectionMonitor(
+            fileSystem,
+            "/proc",
+            _directory,
+            SessionStarted,
+            () => Now,
+            domainLookup: _ => "example.org");
+
+        monitor.Poll();
+
+        var lines = ReadJournal(monitor.JournalPath);
+        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,example.org,DNS,,", lines[1]);
+    }
+
+    [Fact]
+    public async Task Poll_PtrNameResolved_WrittenToJournalWithMark()
+    {
+        var fileSystem = BuildFirefoxProc();
+        fileSystem.AddFile("/proc/net/tcp", Line("0100007F:C350", "04030201:01BB", "01", "999"));
+        using var monitor = new ConnectionMonitor(
+            fileSystem,
+            "/proc",
+            _directory,
+            SessionStarted,
+            () => Now,
+            ptrLookup: _ => Task.FromResult<string?>("host.example.net"));
+
+        monitor.Poll();
+        await monitor.FlushAsync();
+
+        var lines = ReadJournal(monitor.JournalPath);
+        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,host.example.net,PTR,,", lines[1]);
+    }
+
+    [Fact]
+    public async Task Poll_GeoLookupKnown_CountryAndOrganizationWritten()
+    {
+        var fileSystem = BuildFirefoxProc();
+        fileSystem.AddFile("/proc/net/tcp", Line("0100007F:C350", "04030201:01BB", "01", "999"));
+        using var monitor = new ConnectionMonitor(
+            fileSystem,
+            "/proc",
+            _directory,
+            SessionStarted,
+            () => Now,
+            geoLookup: _ => ("Россия", "Google LLC"));
+
+        monitor.Poll();
+        await monitor.FlushAsync();
+
+        var lines = ReadJournal(monitor.JournalPath);
+        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,,,Россия,Google LLC", lines[1]);
+    }
+
+    [Fact]
+    public async Task Poll_GeoLookupThrows_RowWrittenWithoutCountry()
+    {
+        var fileSystem = BuildFirefoxProc();
+        fileSystem.AddFile("/proc/net/tcp", Line("0100007F:C350", "04030201:01BB", "01", "999"));
+        using var monitor = new ConnectionMonitor(
+            fileSystem,
+            "/proc",
+            _directory,
+            SessionStarted,
+            () => Now,
+            geoLookup: _ => throw new InvalidOperationException("сбой гео-поиска"));
+
+        monitor.Poll();
+        await monitor.FlushAsync();
+
+        var lines = ReadJournal(monitor.JournalPath);
+        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,,,,", lines[1]);
+        Assert.Null(monitor.JournalError);
+    }
+
+    [Fact]
+    public async Task Poll_DnsDomainKnown_PtrNotRequested()
+    {
+        var fileSystem = BuildFirefoxProc();
+        fileSystem.AddFile("/proc/net/tcp", Line("0100007F:C350", "04030201:01BB", "01", "999"));
+        using var monitor = new ConnectionMonitor(
+            fileSystem,
+            "/proc",
+            _directory,
+            SessionStarted,
+            () => Now,
+            domainLookup: _ => "example.org",
+            ptrLookup: _ => throw new InvalidOperationException("PTR не должен запрашиваться"));
+
+        monitor.Poll();
+        await monitor.FlushAsync();
+
+        var lines = ReadJournal(monitor.JournalPath);
+        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,example.org,DNS,,", lines[1]);
+    }
+
+    [Fact]
+    public async Task Poll_PtrSlow_RowWrittenWithoutDomainAfterTimeout()
+    {
+        var fileSystem = BuildFirefoxProc();
+        fileSystem.AddFile("/proc/net/tcp", Line("0100007F:C350", "04030201:01BB", "01", "999"));
+        var never = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var monitor = new ConnectionMonitor(
+            fileSystem,
+            "/proc",
+            _directory,
+            SessionStarted,
+            () => Now,
+            ptrLookup: _ => never.Task,
+            ptrTimeout: TimeSpan.FromMilliseconds(50));
+
+        monitor.Poll();
+        await monitor.FlushAsync();
+
+        var lines = ReadJournal(monitor.JournalPath);
+        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,,,,", lines[1]);
+    }
+
+    [Fact]
+    public async Task Poll_PtrLookupFails_RowWrittenWithoutDomain()
+    {
+        var fileSystem = BuildFirefoxProc();
+        fileSystem.AddFile("/proc/net/tcp", Line("0100007F:C350", "04030201:01BB", "01", "999"));
+        using var monitor = new ConnectionMonitor(
+            fileSystem,
+            "/proc",
+            _directory,
+            SessionStarted,
+            () => Now,
+            ptrLookup: _ => Task.FromException<string?>(new InvalidOperationException("сбой резолвера")));
+
+        monitor.Poll();
+        await monitor.FlushAsync();
+
+        var lines = ReadJournal(monitor.JournalPath);
+        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,,,,", lines[1]);
+        Assert.Null(monitor.JournalError);
+    }
+
+    [Fact]
+    public async Task Poll_FirstPtrSlow_RowsStayInAppearanceOrder()
+    {
+        var fileSystem = new FakeProcFileSystem();
+        fileSystem.AddDirectory("/proc", "1234");
+        fileSystem.AddFile("/proc/1234/comm", "firefox");
+        fileSystem.AddLink("/proc/1234/exe", "/usr/bin/firefox");
+        fileSystem.AddDirectory("/proc/1234/fd", "7", "8");
+        fileSystem.AddLink("/proc/1234/fd/7", "socket:[999]");
+        fileSystem.AddLink("/proc/1234/fd/8", "socket:[888]");
+        fileSystem.AddFile(
+            "/proc/net/tcp",
+            Line("0100007F:C350", "04030201:01BB", "01", "999"),
+            Line("0100007F:C351", "05060708:01BB", "01", "888"));
+        using var monitor = new ConnectionMonitor(
+            fileSystem,
+            "/proc",
+            _directory,
+            SessionStarted,
+            () => Now,
+            ptrLookup: async address =>
+            {
+                if (address.ToString() == "1.2.3.4")
+                {
+                    await Task.Delay(80);
+                    return "slow.example.net";
+                }
+                return "fast.example.net";
+            });
+
+        monitor.Poll();
+        await monitor.FlushAsync();
+
+        var lines = ReadJournal(monitor.JournalPath);
+        Assert.Equal(3, lines.Length);
+        Assert.Contains("1.2.3.4,slow.example.net,PTR", lines[1]);
+        Assert.Contains("8.7.6.5,fast.example.net,PTR", lines[2]);
+    }
+
+    [Fact]
+    public void Dispose_PtrStillPending_WaitsAndWritesRowWithoutDomain()
+    {
+        var fileSystem = BuildFirefoxProc();
+        fileSystem.AddFile("/proc/net/tcp", Line("0100007F:C350", "04030201:01BB", "01", "999"));
+        var never = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        string path;
+        using (var monitor = new ConnectionMonitor(
+                   fileSystem,
+                   "/proc",
+                   _directory,
+                   SessionStarted,
+                   () => Now,
+                   ptrLookup: _ => never.Task))
+        {
+            monitor.Poll();
+            path = monitor.JournalPath;
+        }
+
+        var lines = ReadJournal(path);
+        Assert.Equal(2, lines.Length);
+        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,,,,", lines[1]);
+    }
+
+    [Fact]
+    public void Poll_CustomHeader_WrittenToJournal()
+    {
+        var fileSystem = BuildFirefoxProc();
+        fileSystem.AddFile("/proc/net/tcp", Line("0100007F:C350", "04030201:01BB", "01", "999"));
+        using var monitor = new ConnectionMonitor(
+            fileSystem,
+            "/proc",
+            _directory,
+            SessionStarted,
+            () => Now,
+            journalHeader: "Process,PID,Date and time,Type,IP address,Domain,Domain source,Country,Organization");
+
+        monitor.Poll();
+
+        var lines = ReadJournal(monitor.JournalPath);
+        Assert.Equal("Process,PID,Date and time,Type,IP address,Domain,Domain source,Country,Organization", lines[0]);
+    }
+
+    private static ConnectionRecord ContainerRecord(string flowKey) =>
+        new(
+            0,
+            "Docker: web",
+            string.Empty,
+            ConnectionType.Tcp,
+            IPAddress.Parse("172.17.0.2"),
+            50000,
+            IPAddress.Parse("1.2.3.4"),
+            443,
+            TcpState.Established,
+            0,
+            flowKey);
+
+    [Fact]
+    public void Poll_ContainerFlow_WrittenToJournal()
+    {
+        var fileSystem = new FakeProcFileSystem();
+        using var monitor = new ConnectionMonitor(
+            fileSystem,
+            "/proc",
+            _directory,
+            SessionStarted,
+            () => Now,
+            containerScanner: () => new[] { ContainerRecord("flow:1") });
+
+        var events = monitor.Poll();
+
+        var appeared = Assert.Single(events);
+        Assert.Equal(ConnectionChange.Appeared, appeared.Change);
+        Assert.Equal("Docker: web", appeared.Connection.ProcessName);
+        var lines = ReadJournal(monitor.JournalPath);
+        Assert.Equal(2, lines.Length);
+        Assert.Equal("Docker: web,,2026-12-10 14:01:00,TCP,1.2.3.4,,,,", lines[1]);
+    }
+
+    [Fact]
+    public void Poll_ContainerFlowGone_DisappearedAndNoNewRows()
+    {
+        var fileSystem = new FakeProcFileSystem();
+        var scan = true;
+        using var monitor = new ConnectionMonitor(
+            fileSystem,
+            "/proc",
+            _directory,
+            SessionStarted,
+            () => Now,
+            containerScanner: () => scan ? new[] { ContainerRecord("flow:1") } : Array.Empty<ConnectionRecord>());
+        monitor.Poll();
+
+        scan = false;
+        var events = monitor.Poll();
+
+        var disappeared = Assert.Single(events);
+        Assert.Equal(ConnectionChange.Disappeared, disappeared.Change);
+        Assert.Equal(2, ReadJournal(monitor.JournalPath).Length);
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_directory))
+        {
+            Directory.Delete(_directory, true);
+        }
+    }
+}

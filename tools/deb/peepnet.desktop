@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Peepnet
+Comment=Network observer: connections by process, journal and traffic dump
+Comment[ru]=Наблюдатель сети: соединения по процессам, журнал и дамп трафика
+Exec=pkexec /usr/bin/peepnet
+Icon=peepnet
+Terminal=false
+Categories=Network;

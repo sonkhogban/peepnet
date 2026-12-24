@@ -1,0 +1,153 @@
+using System.Net;
+using Peepnet.App.ViewModels;
+using Peepnet.Core;
+using Xunit;
+
+namespace Peepnet.App.Tests;
+
+public sealed class ConnectionRowViewModelTests
+{
+    private static ConnectionRowViewModel Row()
+    {
+        var record = new ConnectionRecord(
+            1, "firefox", "/usr/bin/firefox", ConnectionType.Tcp,
+            IPAddress.Loopback, 1111, IPAddress.Parse("93.184.216.34"), 443,
+            TcpState.Established, 42);
+        return new ConnectionRowViewModel(record, DateTime.Now);
+    }
+
+    [Fact]
+    public void DomainText_DefaultsToDash()
+    {
+        Assert.Equal("—", Row().DomainText);
+    }
+
+    [Fact]
+    public void SetPtrDomainIfEmpty_FillsDomain()
+    {
+        var row = Row();
+
+        row.SetPtrDomainIfEmpty("ptr.example.com");
+
+        Assert.Equal("ptr.example.com", row.DomainText);
+        Assert.True(row.DomainFromPtr);
+    }
+
+    [Fact]
+    public void SetPtrDomainIfEmpty_DoesNotOverwriteExistingDomain()
+    {
+        var row = Row();
+        row.SetDomain("example.com");
+
+        row.SetPtrDomainIfEmpty("ptr.example.com");
+
+        Assert.Equal("example.com", row.DomainText);
+    }
+
+    [Fact]
+    public void SetDomain_OverwritesPtrFallback()
+    {
+        var row = Row();
+        row.SetPtrDomainIfEmpty("ptr.example.com");
+
+        row.SetDomain("example.com");
+
+        Assert.Equal("example.com", row.DomainText);
+        Assert.False(row.DomainFromPtr);
+    }
+
+    [Fact]
+    public void SetPtrName_FillsPtrColumn()
+    {
+        var row = Row();
+
+        row.SetPtrName("ptr.example.com");
+
+        Assert.Equal("ptr.example.com", row.PtrText);
+    }
+
+    [Fact]
+    public void GeoInfo_DefaultsToDash()
+    {
+        Assert.Equal("—", Row().CountryText);
+        Assert.Equal("—", Row().OrganizationText);
+    }
+
+    [Fact]
+    public void SetGeoInfo_FillsCountryAndOrganization()
+    {
+        var row = Row();
+
+        row.SetGeoInfo(new GeoIpInfo("RU", "Россия", "Russia", "YANDEX LLC"));
+
+        Assert.Equal("Россия", row.CountryText);
+        Assert.Equal("YANDEX LLC", row.OrganizationText);
+    }
+
+    [Fact]
+    public void CountryText_FollowsInterfaceLanguage()
+    {
+        var row = Row();
+        row.SetGeoInfo(new GeoIpInfo("RU", "Россия", "Russia", null));
+        var original = Localizer.Language;
+        var other = original == Language.Russian ? Language.English : Language.Russian;
+        try
+        {
+            Localizer.SetLanguage(other);
+
+            Assert.Equal("Russia", row.CountryText);
+            Localizer.SetLanguage(original);
+            row.RefreshLanguage();
+
+            Assert.Equal("Россия", row.CountryText);
+        }
+        finally
+        {
+            Localizer.SetLanguage(original);
+        }
+    }
+
+    [Fact]
+    public void SetGeoInfo_WithoutCountryNames_ShowsIsoCode()
+    {
+        var row = Row();
+
+        row.SetGeoInfo(new GeoIpInfo("RU", null, null, "YANDEX LLC"));
+
+        Assert.Equal("RU", row.CountryText);
+        Assert.Equal("YANDEX LLC", row.OrganizationText);
+    }
+
+    [Fact]
+    public void MarkRemoved_SetsClosedFlagsAndTexts()
+    {
+        var row = Row();
+        var closedAt = DateTime.Now;
+
+        row.MarkRemoved(closedAt);
+
+        Assert.True(row.IsRemoved);
+        Assert.True(row.IsClosedRecent);
+        Assert.False(row.IsNew);
+        Assert.Equal(Localizer.Get(StringKey.StateClosed), row.StateText);
+        Assert.Equal(closedAt.ToString("yyyy-MM-dd HH:mm:ss"), row.ClosedAtText);
+    }
+
+    [Fact]
+    public void RefreshHighlight_FadesClosedFlashAfterThreeSeconds()
+    {
+        var row = Row();
+        var closedAt = DateTime.Now;
+        row.MarkRemoved(closedAt);
+
+        row.RefreshHighlight(closedAt.AddSeconds(2));
+
+        Assert.True(row.IsClosedRecent);
+        Assert.True(row.IsRemoved);
+
+        row.RefreshHighlight(closedAt.AddSeconds(4));
+
+        Assert.False(row.IsClosedRecent);
+        Assert.True(row.IsRemoved);
+    }
+}

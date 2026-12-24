@@ -1,0 +1,4 @@
+peepnet: embedded-library expat [usr/lib/peepnet/libSkiaSharp.so]
+peepnet: embedded-library freetype [usr/lib/peepnet/libSkiaSharp.so]
+peepnet: embedded-library libjpeg [usr/lib/peepnet/libSkiaSharp.so]
+peepnet: embedded-library libpng [usr/lib/peepnet/libSkiaSharp.so]

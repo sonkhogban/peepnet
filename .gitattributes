@@ -1,0 +1,7 @@
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.desktop text eol=lf
+*.policy text eol=lf
+tools/deb/* text eol=lf
+LICENSE text eol=lf

@@ -1,0 +1,123 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Peepnet.App.ViewModels"
+        xmlns:views="using:Peepnet.App.Views"
+        x:Class="Peepnet.App.Views.HistoryWindow"
+        x:DataType="vm:HistoryViewModel"
+        Icon="/Assets/peepnet.ico"
+        Title="{Binding Title}"
+        Width="1100" Height="680"
+        MinWidth="760" MinHeight="400">
+
+    <Window.Styles>
+        <Style Selector="TextBlock.columnHeader">
+            <Setter Property="Opacity" Value="0.6"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="8,4"/>
+        </Style>
+        <Style Selector="ListBox.table ListBoxItem">
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+        </Style>
+        <Style Selector="ListBox.table ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+        </Style>
+        <Style Selector="ListBox.table ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+        </Style>
+    </Window.Styles>
+
+    <DockPanel>
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,8,Auto" Margin="12,12,12,6">
+            <TextBlock Text="{Binding FolderLabelText}"
+                       TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center"
+                       Opacity="0.7"/>
+            <Button Grid.Column="2"
+                    x:Name="RefreshButton"
+                    Command="{Binding RefreshCommand}"
+                    Content="{Binding RefreshButtonText}"
+                    MinWidth="110"/>
+        </Grid>
+
+        <Grid DockPanel.Dock="Bottom" ColumnDefinitions="Auto,*" Margin="12,6,12,12">
+            <TextBlock Text="{Binding StatusText}"/>
+            <TextBlock Grid.Column="1"
+                       Text="{Binding ErrorText}"
+                       IsVisible="{Binding HasError}"
+                       Margin="16,0,0,0"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource SystemErrorTextColor}"/>
+        </Grid>
+
+        <Grid ColumnDefinitions="220,10,*">
+            <Grid Grid.Column="0" RowDefinitions="Auto,*">
+                <ListBox Grid.Row="1"
+                         x:Name="JournalsList"
+                         ItemsSource="{Binding Journals}"
+                         SelectedItem="{Binding SelectedJournal, Mode=TwoWay}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="vm:JournalItemViewModel">
+                            <StackPanel Margin="12,5" Spacing="2" ToolTip.Tip="{Binding FileName}">
+                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding SummaryLine}" TextTrimming="CharacterEllipsis" Opacity="0.65"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <Panel Grid.Row="0">
+                    <TextBlock Text="{Binding EmptyText}"
+                               IsVisible="{Binding IsEmpty}"
+                               Margin="12,8"
+                               TextWrapping="Wrap"
+                               Opacity="0.7"/>
+                    <TextBlock Text="{Binding LoadingText}"
+                               IsVisible="{Binding IsLoading}"
+                               Margin="12,8"
+                               Opacity="0.7"/>
+                </Panel>
+            </Grid>
+
+            <Grid Grid.Column="2" RowDefinitions="Auto,Auto,*">
+                <Grid Grid.Row="0" ColumnDefinitions="Auto,8,*">
+                    <TextBlock Text="{Binding SearchLabel}" VerticalAlignment="Center"/>
+                    <TextBox Grid.Column="2"
+                             x:Name="SearchBox"
+                             Watermark="{Binding SearchWatermark}"
+                             Text="{Binding SearchText, Mode=TwoWay}"/>
+                </Grid>
+                <Grid Grid.Row="1" ColumnDefinitions="1.5*,56,148,44,1.2*,1.6*,96,0.9*,1.1*">
+                    <TextBlock Classes="columnHeader" Text="{Binding ColumnProcess}"/>
+                    <TextBlock Grid.Column="1" Classes="columnHeader" Text="{Binding ColumnPid}"/>
+                    <TextBlock Grid.Column="2" Classes="columnHeader" Text="{Binding ColumnTime}"/>
+                    <TextBlock Grid.Column="3" Classes="columnHeader" Text="{Binding ColumnType}"/>
+                    <TextBlock Grid.Column="4" Classes="columnHeader" Text="{Binding ColumnAddress}"/>
+                    <TextBlock Grid.Column="5" Classes="columnHeader" Text="{Binding ColumnDomain}"/>
+                    <TextBlock Grid.Column="6" Classes="columnHeader" Text="{Binding ColumnDomainSource}"/>
+                    <TextBlock Grid.Column="7" Classes="columnHeader" Text="{Binding ColumnCountry}"/>
+                    <TextBlock Grid.Column="8" Classes="columnHeader" Text="{Binding ColumnOrganization}"/>
+                </Grid>
+                <Panel Grid.Row="2">
+                    <ListBox Classes="table"
+                             x:Name="RowsList"
+                             ItemsSource="{Binding Rows}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="vm:HistoryRowViewModel">
+                                <views:HistoryRowView/>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <TextBlock Text="{Binding NoSelectionText}"
+                               IsVisible="{Binding !HasSelection}"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               Opacity="0.7"/>
+                </Panel>
+            </Grid>
+        </Grid>
+    </DockPanel>
+</Window>

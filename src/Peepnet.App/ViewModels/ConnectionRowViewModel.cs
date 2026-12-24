@@ -1,0 +1,148 @@
+using Peepnet.Core;
+
+namespace Peepnet.App.ViewModels;
+
+public partial class ConnectionRowViewModel : ViewModelBase
+{
+    private static readonly TimeSpan HighlightTime = TimeSpan.FromSeconds(3);
+
+    private bool _isNew = true;
+    private bool _isRemoved;
+    private bool _isClosedRecent;
+
+    public ConnectionRowViewModel(ConnectionRecord record, DateTime firstSeen)
+    {
+        Record = record;
+        FirstSeen = firstSeen;
+    }
+
+    public ConnectionRecord Record { get; }
+
+    public DateTime FirstSeen { get; }
+
+    public DateTime? RemovedAt { get; private set; }
+
+    public bool IsNew
+    {
+        get => _isNew;
+        private set => SetProperty(ref _isNew, value);
+    }
+
+    /// <summary>Строка закрыта: серый фон и состояние «закрыто».</summary>
+    public bool IsRemoved
+    {
+        get => _isRemoved;
+        private set => SetProperty(ref _isRemoved, value);
+    }
+
+    /// <summary>Закрыта недавно: красная вспышка первых трёх секунд.</summary>
+    public bool IsClosedRecent
+    {
+        get => _isClosedRecent;
+        private set => SetProperty(ref _isClosedRecent, value);
+    }
+
+    public string ProcessName => Record.ProcessName;
+
+    public int Pid => Record.Pid;
+
+    public string Local => $"{Record.LocalAddress}:{Record.LocalPort}";
+
+    public string RemoteAddressText => Record.HasRemote ? Record.RemoteAddress.ToString() : "—";
+
+    public string RemotePortText => Record.HasRemote ? Record.RemotePort.ToString() : "—";
+
+    public string RemoteFull => Record.HasRemote ? $"{Record.RemoteAddress}:{Record.RemotePort}" : "—";
+
+    private string _domainText = "—";
+
+    public string DomainText
+    {
+        get => _domainText;
+        private set => SetProperty(ref _domainText, value);
+    }
+
+    private string _ptrText = "—";
+
+    public string PtrText
+    {
+        get => _ptrText;
+        private set => SetProperty(ref _ptrText, value);
+    }
+
+    public string TypeText => Record.Type == ConnectionType.Tcp ? "TCP" : "UDP";
+
+    public string StateText => IsRemoved ? Localizer.Get(StringKey.StateClosed) : Localizer.StateOf(Record.State);
+
+    public string FirstSeenText => FirstSeen.ToString("yyyy-MM-dd HH:mm:ss");
+
+    public string ClosedAtText => RemovedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "—";
+
+    public void MarkRemoved(DateTime at)
+    {
+        RemovedAt = at;
+        IsRemoved = true;
+        IsNew = false;
+        IsClosedRecent = true;
+        OnPropertyChanged(nameof(StateText));
+        OnPropertyChanged(nameof(ClosedAtText));
+    }
+
+    public void SetDomain(string host)
+    {
+        DomainText = host;
+        HasDomain = true;
+        DomainFromPtr = false;
+    }
+
+    /// <summary>
+    /// Заполняет колонку «Домен» обратным DNS-именем, только если настоящего
+    /// домена из сниффера DNS ещё нет. Настоящий домен позже перезапишет PTR.
+    /// </summary>
+    public void SetPtrDomainIfEmpty(string host)
+    {
+        if (HasDomain)
+        {
+            return;
+        }
+        DomainText = host;
+        HasDomain = true;
+        DomainFromPtr = true;
+    }
+
+    public void SetPtrName(string host)
+    {
+        PtrText = host;
+    }
+
+    private GeoIpInfo? _geoInfo;
+
+    public void SetGeoInfo(GeoIpInfo? info)
+    {
+        _geoInfo = info;
+        OnPropertyChanged(nameof(CountryText));
+        OnPropertyChanged(nameof(OrganizationText));
+    }
+
+    public string CountryText => _geoInfo is null
+        ? "—"
+        : _geoInfo.CountryName(Localizer.Language == Language.Russian);
+
+    public string OrganizationText => _geoInfo?.Organization ?? "—";
+
+    public bool HasDomain { get; private set; }
+
+    public bool DomainFromPtr { get; private set; }
+
+    public void RefreshLanguage()
+    {
+        OnPropertyChanged(nameof(StateText));
+        OnPropertyChanged(nameof(CountryText));
+    }
+
+    public void RefreshHighlight(DateTime now)
+    {
+        IsNew = RemovedAt is null && now - FirstSeen < HighlightTime;
+        IsClosedRecent = RemovedAt is { } closed && now - closed < HighlightTime;
+    }
+}
