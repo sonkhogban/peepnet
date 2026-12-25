@@ -27,6 +27,7 @@ public partial class App : Application
             Localizer.Initialize();
             ThemeManager.Initialize();
             TruncationSetting.Initialize();
+            LocalDnsSetting.Initialize();
             if (Posix.RequiresRoot && !Posix.IsRunningAsRoot())
             {
                 desktop.MainWindow = new RootRequiredWindow();

@@ -16,6 +16,7 @@ public sealed class MainWindowViewModelTests : IDisposable
         Localizer.ResetForTests(Language.Russian);
         ThemeManager.ResetForTests(ThemeMode.Auto);
         TruncationSetting.ResetForTests(false);
+        LocalDnsSetting.ResetForTests(true);
     }
 
     public void Dispose()
@@ -23,6 +24,7 @@ public sealed class MainWindowViewModelTests : IDisposable
         Localizer.ResetForTests(Language.Russian);
         ThemeManager.ResetForTests(ThemeMode.Auto);
         TruncationSetting.ResetForTests(false);
+        LocalDnsSetting.ResetForTests(true);
         var directory = AppPaths.ConfigDirectoryOverride;
         AppPaths.ConfigDirectoryOverride = null;
         if (directory is null)
@@ -343,6 +345,54 @@ public sealed class MainWindowViewModelTests : IDisposable
         Assert.False(viewModel.IsTruncationOn);
         Assert.True(viewModel.IsTruncationOff);
         Assert.Equal("off", File.ReadAllText(Path.Combine(AppPaths.ConfigDirectory(), "truncation.txt")));
+    }
+
+    [AvaloniaFact]
+    public void ToggleHideLocalDns_SavesSettingAndFlipsState()
+    {
+        using var viewModel = new MainWindowViewModel();
+        Assert.True(viewModel.IsHideLocalDns);
+
+        viewModel.ToggleHideLocalDnsCommand.Execute(null);
+
+        Assert.False(viewModel.IsHideLocalDns);
+        Assert.Equal("off", File.ReadAllText(Path.Combine(AppPaths.ConfigDirectory(), "hide-local-dns.txt")));
+
+        viewModel.ToggleHideLocalDnsCommand.Execute(null);
+
+        Assert.True(viewModel.IsHideLocalDns);
+        Assert.Equal("on", File.ReadAllText(Path.Combine(AppPaths.ConfigDirectory(), "hide-local-dns.txt")));
+    }
+
+    [AvaloniaFact]
+    public void ToggleHideLocalDns_On_RemovesExistingLocalDnsRows()
+    {
+        LocalDnsSetting.ResetForTests(true);
+        LocalDnsSetting.Save(false);
+        using var viewModel = new MainWindowViewModel();
+        viewModel.AddRow(Record("firefox", 42, "10.0.2.15", "93.184.216.34", 443), DateTime.Now);
+        viewModel.AddRow(OwnDnsRecord(), DateTime.Now);
+        Assert.Equal(2, viewModel.Groups.Count);
+
+        viewModel.ToggleHideLocalDnsCommand.Execute(null);
+
+        var group = Assert.Single(viewModel.Groups);
+        Assert.Equal("firefox", group.ProcessName);
+    }
+
+    private static ConnectionRecord OwnDnsRecord()
+    {
+        return new ConnectionRecord(
+            Environment.ProcessId,
+            "Peepnet.App",
+            string.Empty,
+            ConnectionType.Udp,
+            IPAddress.Parse("127.0.0.1"),
+            40000,
+            IPAddress.Parse("127.0.0.53"),
+            53,
+            null,
+            555);
     }
 
     [AvaloniaFact]

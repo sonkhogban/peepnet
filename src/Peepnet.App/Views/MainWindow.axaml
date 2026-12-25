@@ -88,6 +88,10 @@
                                   IsChecked="{Binding IsTruncationOff}"
                                   ToggleType="Radio"/>
                     </MenuItem>
+                    <MenuItem Header="{Binding Text.MenuHideLocalDns}"
+                              Command="{Binding ToggleHideLocalDnsCommand}"
+                              IsChecked="{Binding IsHideLocalDns}"
+                              ToggleType="CheckBox"/>
                     <Separator/>
                     <MenuItem Header="{Binding FolderMenuHeader}" Command="{Binding ChooseSessionDirectoryCommand}"/>
                     <MenuItem Header="{Binding Text.MenuInterface}" ItemsSource="{Binding InterfaceMenuItems}"/>

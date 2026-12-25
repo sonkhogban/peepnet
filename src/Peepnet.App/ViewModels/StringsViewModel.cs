@@ -47,6 +47,8 @@ public sealed class StringsViewModel
     public string DetailsFirstSeen => Localizer.Get(StringKey.DetailsFirstSeen);
     public string DetailsClosedAt => Localizer.Get(StringKey.DetailsClosedAt);
     public string MenuTruncation => Localizer.Get(StringKey.MenuTruncation);
+
+    public string MenuHideLocalDns => Localizer.Get(StringKey.MenuHideLocalDns);
     public string TruncationOn => Localizer.Get(StringKey.TruncationOn);
     public string TruncationOff => Localizer.Get(StringKey.TruncationOff);
 }

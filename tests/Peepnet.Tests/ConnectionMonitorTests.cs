@@ -522,6 +522,62 @@ public sealed class ConnectionMonitorTests : IDisposable
         Assert.Equal(2, ReadJournal(monitor.JournalPath).Length);
     }
 
+    [Fact]
+    public void Poll_RecordFilterHidesConnection_NoEventsNoJournalRows()
+    {
+        var fileSystem = BuildFirefoxProc();
+        fileSystem.AddFile(
+            "/proc/net/tcp",
+            Line("0100007F:C350", "04030201:01BB", "01", "999"),
+            Line("0100007F:C351", "3500007F:0035", "01", "888"));
+        using var monitor = new ConnectionMonitor(
+            fileSystem,
+            "/proc",
+            _directory,
+            SessionStarted,
+            () => Now,
+            recordFilter: record => record.RemotePort != 53);
+
+        var events = monitor.Poll();
+
+        var appeared = Assert.Single(events);
+        Assert.Equal(999, appeared.Connection.Inode);
+        Assert.Equal(2, ReadJournal(monitor.JournalPath).Length);
+        Assert.DoesNotContain("127.0.0.53", ReadJournal(monitor.JournalPath));
+    }
+
+    [Fact]
+    public void Poll_RecordFilterAppliesToEventRecords()
+    {
+        var pending = new List<ConnectionRecord>
+        {
+            new(
+                1234, "Peepnet.App", string.Empty, ConnectionType.Udp,
+                IPAddress.Parse("127.0.0.1"), 40000, IPAddress.Parse("127.0.0.53"), 53,
+                null, 555),
+            new(
+                1234, "curl", "/usr/bin/curl", ConnectionType.Tcp,
+                IPAddress.Parse("192.168.1.5"), 40000, IPAddress.Parse("1.2.3.4"), 443,
+                TcpState.Established, 777)
+        };
+        using var monitor = new ConnectionMonitor(
+            BuildFirefoxProc(),
+            "/proc",
+            _directory,
+            SessionStarted,
+            clock: () => Now,
+            eventRecords: () => pending.ToList(),
+            recordFilter: record => record.RemotePort != 53);
+        monitor.Poll();
+        pending.Clear();
+
+        var events = monitor.Poll();
+
+        var appeared = Assert.Single(events);
+        Assert.Equal(777, appeared.Connection.Inode);
+        Assert.DoesNotContain("127.0.0.53", ReadJournal(monitor.JournalPath));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_directory))

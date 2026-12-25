@@ -10,6 +10,7 @@ public sealed class ConnectionMonitor : IDisposable
     private readonly ConnectionScanner _scanner;
     private readonly Func<IReadOnlyList<ConnectionRecord>>? _containerScanner;
     private readonly Func<IReadOnlyList<ConnectionRecord>>? _eventRecords;
+    private readonly Func<ConnectionRecord, bool>? _recordFilter;
     private readonly ConnectionTracker _tracker = new();
     private readonly CsvJournalWriter _journal;
     private readonly Func<DateTime> _clock;
@@ -33,7 +34,8 @@ public sealed class ConnectionMonitor : IDisposable
         Func<IPAddress, Task<string?>>? ptrLookup = null,
         TimeSpan? ptrTimeout = null,
         Func<IReadOnlyList<ConnectionRecord>>? containerScanner = null,
-        Func<IReadOnlyList<ConnectionRecord>>? eventRecords = null)
+        Func<IReadOnlyList<ConnectionRecord>>? eventRecords = null,
+        Func<ConnectionRecord, bool>? recordFilter = null)
     {
         _scanner = new ConnectionScanner(fileSystem, procRoot);
         _containerScanner = containerScanner;
@@ -51,6 +53,7 @@ public sealed class ConnectionMonitor : IDisposable
         _geoLookup = geoLookup;
         _ptrLookup = ptrLookup;
         _ptrTimeout = ptrTimeout ?? DefaultPtrTimeout;
+        _recordFilter = recordFilter;
     }
 
     public string JournalPath => _journal.FilePath;
@@ -71,6 +74,10 @@ public sealed class ConnectionMonitor : IDisposable
             {
                 records = records.Concat(eventRecords).ToList();
             }
+        }
+        if (_recordFilter is not null)
+        {
+            records = records.Where(record => _recordFilter(record)).ToList();
         }
         var events = _tracker.Track(records);
         var now = _clock();

@@ -37,6 +37,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly ConnectionInterfaceResolver _resolver;
     private readonly bool _hasInjectedResolver;
     private bool _polling;
+    private readonly int _ownPid = Environment.ProcessId;
     private string _sessionDirectory = AppPaths.HomeDirectory;
     private (string ProcessName, int Pid)? _recordingGroupKey;
     private string? _recordingInterface;
@@ -150,6 +151,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public bool IsTruncationOff => !TruncationSetting.Current;
 
+    public bool IsHideLocalDns => LocalDnsSetting.Current;
+
     public string NotificationsMenuHeader => _unreadNotifications > 0
         ? Localizer.Format(StringKey.MenuNotificationsCount, _unreadNotifications)
         : Localizer.Get(StringKey.MenuNotifications);
@@ -166,6 +169,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     internal MainWindowViewModel(ConnectionInterfaceResolver? resolver)
     {
         TruncationSetting.Initialize();
+        LocalDnsSetting.Initialize();
         _resolver = resolver ?? new ConnectionInterfaceResolver();
         _hasInjectedResolver = resolver is not null;
         _domainCache = new DomainCache(new SystemHostResolver());
@@ -247,7 +251,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             geoLookup: GeoColumnsForJournal,
             ptrLookup: _domainCache.Resolve,
             containerScanner: _containerScan.Tick,
-            eventRecords: CollectEventRecords);
+            eventRecords: CollectEventRecords,
+            recordFilter: ShouldHideRecord);
         DebugLog.Info($"папка сеанса: {directory}, журнал: {_monitor.JournalPath}");
         OnPropertyChanged(nameof(JournalLabel));
         OnPropertyChanged(nameof(IsSessionStarted));
@@ -1015,6 +1020,42 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         TruncationSetting.Set(enabled);
         OnPropertyChanged(nameof(IsTruncationOn));
         OnPropertyChanged(nameof(IsTruncationOff));
+    }
+
+    [RelayCommand]
+    private void ToggleHideLocalDns()
+    {
+        var enabled = !LocalDnsSetting.Current;
+        LocalDnsSetting.Set(enabled);
+        OnPropertyChanged(nameof(IsHideLocalDns));
+        if (enabled)
+        {
+            HideLocalDnsRows();
+        }
+        DebugLog.Info("локальные DNS-запросы: " + (enabled ? "скрыты" : "показываются"));
+    }
+
+    private void HideLocalDnsRows()
+    {
+        for (var index = _rows.Count - 1; index >= 0; index--)
+        {
+            var row = _rows[index];
+            if (ShouldHideRecord(row.Record))
+            {
+                RemoveRow(row);
+            }
+        }
+        UpdateStatus();
+    }
+
+    /// <summary>Свои DNS-запросы скрыты всегда; прочие локальные — по настройке.</summary>
+    private bool ShouldHideRecord(ConnectionRecord record)
+    {
+        if (LocalDnsFilter.IsOwnDns(record, _ownPid))
+        {
+            return true;
+        }
+        return LocalDnsSetting.Current && LocalDnsFilter.IsLocalDns(record);
     }
 
     private int _interfaceDataTick;
