@@ -2,3 +2,5 @@ peepnet: embedded-library expat [usr/lib/peepnet/libSkiaSharp.so]
 peepnet: embedded-library freetype [usr/lib/peepnet/libSkiaSharp.so]
 peepnet: embedded-library libjpeg [usr/lib/peepnet/libSkiaSharp.so]
 peepnet: embedded-library libpng [usr/lib/peepnet/libSkiaSharp.so]
+# BPF-объект: архитектура eBPF, исполняется ядром, а не процессором
+peepnet: binary-from-other-architecture [usr/lib/peepnet/ebpf/connect.bpf.o]
