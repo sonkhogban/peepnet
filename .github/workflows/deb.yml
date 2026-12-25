@@ -18,7 +18,7 @@ jobs:
         with:
           dotnet-version: 8.0.x
       - name: Установить инструменты
-        run: sudo apt-get update && sudo apt-get install -y lintian desktop-file-utils libxml2-utils
+        run: sudo apt-get update && sudo apt-get install -y lintian desktop-file-utils libxml2-utils clang libbpf-dev zlib1g-dev
       - name: Публикация
         run: dotnet publish src/Peepnet.App/Peepnet.App.csproj -c Release -r linux-x64 --self-contained true -o publish/linux-x64
       - name: Собрать пакет
@@ -37,7 +37,22 @@ jobs:
           dpkg-query -W -f='${Package} ${Version} ${Status}\n' peepnet
           dpkg -L peepnet
           ls -l /usr/bin/peepnet /usr/lib/peepnet/Peepnet.App
+          ls -l /usr/lib/peepnet/ebpf/peepnet-ebpf /usr/lib/peepnet/ebpf/connect.bpf.o
           ls -l /usr/share/applications/peepnet.desktop /usr/share/polkit-1/actions/io.github.sonkhogban.peepnet.policy
+          ldd /usr/lib/peepnet/ebpf/peepnet-ebpf | grep "not found" && { echo "помощнику eBPF не хватает библиотек"; exit 1; } || true
+          python3 -m http.server 8099 --bind 127.0.0.1 >/dev/null 2>&1 &
+          SERVER=$!
+          sleep 1
+          sudo /usr/lib/peepnet/ebpf/peepnet-ebpf /usr/lib/peepnet/ebpf/connect.bpf.o > ebpf-helper.out 2> ebpf-helper.err &
+          HELPER=$!
+          sleep 2
+          curl -s -m 4 -o /dev/null http://127.0.0.1:8099/ || true
+          kill $SERVER 2>/dev/null || true
+          kill $HELPER 2>/dev/null || true
+          wait $HELPER 2>/dev/null || true
+          cat ebpf-helper.out ebpf-helper.err
+          grep -q "ready" ebpf-helper.out
+          grep -q "addr=127.0.0.1 port=8099" ebpf-helper.out
           dpkg-query -W -f='${Package} ${Status}\n' libpcap0.8 libpcap0.8t64 libgtk-3-0 libgtk-3-0t64 pkexec | cat
           ldconfig -p | grep 'libpcap\.so\.0\.8' || { echo "libpcap нет в кэше ldconfig"; exit 1; }
           for f in /usr/lib/peepnet/*.so /usr/lib/peepnet/Peepnet.App; do

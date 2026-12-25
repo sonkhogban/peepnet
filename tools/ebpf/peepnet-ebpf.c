@@ -1,8 +1,11 @@
-// Прототип фазы 1: загрузчик BPF-программы connect.bpf.o и читатель событий.
-// Запуск: sudo ./ebpf-probe connect.bpf.o <секунд>
-// Печатает строки "connect tgid=… tid=… uid=… fd=… af=… addr=… port=…"
-// и итог "событий: N". Код выхода: 0 — события были, 1 — нет.
-// Сборка: clang -O2 -g probe.c -o ebpf-probe -lbpf -lelf -lz
+// Нативный помощник Peepnet: грузит BPF-программу connect.bpf.o и печатает
+// события connect() по строке на соединение. Запускается программой от root.
+// Запуск: peepnet-ebpf <connect.bpf.o>
+// stdout: "ready" после прикрепления, затем строки
+//   "connect tgid=%u tid=%u uid=%u fd=%d af=%s addr=%s port=%u comm=%s"
+// stderr: диагностические строки libbpf и свои.
+// Останавливается по SIGTERM/SIGINT, код выхода 0.
+// Сборка: clang -O2 -g peepnet-ebpf.c -o peepnet-ebpf <libbpf.a> <libelf.a> -lz
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,7 +30,6 @@ struct connect_event {
 };
 
 static volatile sig_atomic_t g_stop = 0;
-static int g_count = 0;
 
 static void on_signal(int sig)
 {
@@ -51,23 +53,18 @@ static int handle_event(void *ctx, void *data, size_t size)
     memcpy(comm, ev->comm, 16);
     printf("connect tgid=%u tid=%u uid=%u fd=%d af=%s addr=%s port=%u comm=%s\n",
            ev->tgid, ev->tid, ev->uid, ev->fd, fam, addr, ntohs(ev->port), comm);
-    g_count++;
     return 0;
 }
 
 int main(int argc, char **argv)
 {
-    if (argc != 3) {
-        fprintf(stderr, "использование: %s <connect.bpf.o> <секунд>\n", argv[0]);
+    if (argc != 2) {
+        fprintf(stderr, "использование: %s <connect.bpf.o>\n", argv[0]);
         return 2;
     }
     const char *obj_path = argv[1];
-    int duration = atoi(argv[2]);
-    if (duration <= 0) {
-        fprintf(stderr, "секунд: некорректное значение\n");
-        return 2;
-    }
 
+    setvbuf(stdout, NULL, _IOLBF, 0);
     libbpf_set_strict_mode(LIBBPF_STRICT_ALL);
 
     struct bpf_object *obj = bpf_object__open_file(obj_path, NULL);
@@ -89,8 +86,6 @@ int main(int argc, char **argv)
         fprintf(stderr, "не удалось прикрепить: %s\n", strerror(errno));
         return 1;
     }
-    printf("подписка sys_enter_connect работает\n");
-    fflush(stdout);
 
     int map_fd = bpf_object__find_map_fd_by_name(obj, "events");
     if (map_fd < 0) {
@@ -106,7 +101,9 @@ int main(int argc, char **argv)
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
 
-    for (int i = 0; i < duration * 10 && !g_stop; i++) {
+    printf("ready\n");
+
+    while (!g_stop) {
         int ret = ring_buffer__poll(rb, 100);
         if (ret == -EINTR)
             continue;
@@ -114,12 +111,10 @@ int main(int argc, char **argv)
             fprintf(stderr, "ring_buffer__poll: %d\n", ret);
             break;
         }
-        fflush(stdout);
     }
 
     ring_buffer__free(rb);
     bpf_link__destroy(link);
     bpf_object__close(obj);
-    printf("событий: %d\n", g_count);
-    return g_count > 0 ? 0 : 1;
+    return 0;
 }

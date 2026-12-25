@@ -20,6 +20,14 @@ cp -r "$PUBLISH"/. "$STAGE/usr/lib/peepnet/"
 mkdir -p "$STAGE/usr/lib/peepnet/geoip"
 gzip -dc "$ROOT/tools/geoip/dbip-country-lite.mmdb.gz" > "$STAGE/usr/lib/peepnet/geoip/country.mmdb"
 gzip -dc "$ROOT/tools/geoip/dbip-asn-lite.mmdb.gz" > "$STAGE/usr/lib/peepnet/geoip/asn.mmdb"
+
+EBPF_DIR="$STAGE/usr/lib/peepnet/ebpf"
+mkdir -p "$EBPF_DIR"
+clang -O2 -g -target bpf -D__TARGET_ARCH_x86 -I/usr/include/x86_64-linux-gnu \
+  -c "$ROOT/tools/ebpf/connect.bpf.c" -o "$EBPF_DIR/connect.bpf.o"
+clang -O2 -g "$ROOT/tools/ebpf/peepnet-ebpf.c" -o "$EBPF_DIR/peepnet-ebpf" \
+  /usr/lib/x86_64-linux-gnu/libbpf.a /usr/lib/x86_64-linux-gnu/libelf.a -lz
+
 install -m 755 "$ROOT/tools/deb/peepnet" "$STAGE/usr/bin/peepnet"
 install -m 644 "$ROOT/tools/deb/peepnet.desktop" "$STAGE/usr/share/applications/peepnet.desktop"
 install -m 644 "$ROOT/tools/deb/io.github.sonkhogban.peepnet.policy" \
@@ -38,7 +46,8 @@ done
 sed "s/@VERSION@/$VERSION/" "$ROOT/tools/deb/control" > "$STAGE/DEBIAN/control"
 find "$STAGE" -type d -exec chmod 755 {} +
 find "$STAGE" -type f -exec chmod 644 {} +
-chmod 755 "$STAGE/usr/bin/peepnet" "$STAGE/usr/lib/peepnet/Peepnet.App"
+chmod 755 "$STAGE/usr/bin/peepnet" "$STAGE/usr/lib/peepnet/Peepnet.App" \
+  "$STAGE/usr/lib/peepnet/ebpf/peepnet-ebpf"
 
 (cd "$STAGE" && find . -type f ! -path './DEBIAN/*' -exec md5sum {} + | sed 's#  \./#  #' > "$STAGE/DEBIAN/md5sums")
 

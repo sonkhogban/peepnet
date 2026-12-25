@@ -29,6 +29,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly ContainerFlowSource _containerFlowSource = new(new RealProcFileSystem(), netlink: new ConntrackNetlinkReader());
     private readonly ContainerScanThrottle _containerScan;
     private readonly ConntrackFlowPump _flowPump;
+    private readonly EbpfConnectPump _ebpfPump;
     private readonly DockerContainerNames _dockerNames = new();
     private readonly List<ConnectionRowViewModel> _rows = new();
     private readonly Dictionary<(string Name, int Pid), ProcessGroupViewModel> _groupIndex = new();
@@ -176,6 +177,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
         DebugLog.Info($"dns-кэш: загружено записей: {savedDomains.Count}, файл: {AppPaths.DnsCachePath}");
         _flowPump = new ConntrackFlowPump(new ConntrackEventReader(), new RealProcFileSystem());
+        _ebpfPump = CreateEbpfPump();
         _containerScan = new ContainerScanThrottle(_containerFlowSource.Scan);
         if (AppPaths.TryGetSavedSessionDirectory(out var savedDirectory))
         {
@@ -195,6 +197,15 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         else
         {
             DebugLog.Info("события conntrack: подписка работает");
+        }
+        if (!_ebpfPump.Start())
+        {
+            DebugLog.Info("ebpf: подписка не удалась, соединения короче опроса видит только опрос и conntrack: "
+                + (_ebpfPump.LastFailure ?? "причина неизвестна"));
+        }
+        else
+        {
+            DebugLog.Info("ebpf: подписка работает");
         }
         DebugLog.Info($"запуск: peepnet {PeepnetInfo.Version}, root={Posix.IsRunningAsRoot()}, язык={Localizer.Language}");
         RebuildInterfaceMenu();
@@ -219,11 +230,41 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             geoLookup: GeoColumnsForJournal,
             ptrLookup: _domainCache.Resolve,
             containerScanner: _containerScan.Tick,
-            eventRecords: _flowPump.ConsumePending);
+            eventRecords: CollectEventRecords);
         DebugLog.Info($"папка сеанса: {directory}, журнал: {_monitor.JournalPath}");
         OnPropertyChanged(nameof(JournalLabel));
         OnPropertyChanged(nameof(IsSessionStarted));
         ToggleCaptureCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>Записи из обоих источников событий: conntrack и eBPF.</summary>
+    private IReadOnlyList<ConnectionRecord> CollectEventRecords()
+    {
+        var conntrack = _flowPump.ConsumePending();
+        var ebpf = _ebpfPump.ConsumePending();
+        if (conntrack.Count == 0)
+        {
+            return ebpf;
+        }
+        if (ebpf.Count == 0)
+        {
+            return conntrack;
+        }
+        return conntrack.Concat(ebpf).ToList();
+    }
+
+    private static EbpfConnectPump CreateEbpfPump()
+    {
+        EbpfConnectEventSource source;
+        if (AppPaths.TryLocateEbpfHelper(out var helper, out var bpfObject))
+        {
+            source = new EbpfConnectEventSource(helper, bpfObject, line => DebugLog.Info("ebpf-помощник: " + line));
+        }
+        else
+        {
+            source = new EbpfConnectEventSource(string.Empty, string.Empty);
+        }
+        return new EbpfConnectPump(source, new RealProcFileSystem());
     }
 
     public async Task RequestSessionFolderOnFirstRunAsync()
@@ -1447,6 +1488,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         _recorder.Dispose();
         _dockerNames.Dispose();
         _flowPump.Dispose();
+        _ebpfPump.Dispose();
         _geoIp.Dispose();
     }
 }

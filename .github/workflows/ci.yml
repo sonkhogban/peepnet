@@ -28,16 +28,17 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq clang libbpf-dev
           clang -O2 -g -target bpf -D__TARGET_ARCH_x86 -I/usr/include/x86_64-linux-gnu -c tools/ebpf/connect.bpf.c -o connect.bpf.o
-          clang -O2 -g tools/ebpf/probe.c -o ebpf-probe -lbpf -lelf -lz
+          clang -O2 -g tools/ebpf/peepnet-ebpf.c -o peepnet-ebpf /usr/lib/x86_64-linux-gnu/libbpf.a /usr/lib/x86_64-linux-gnu/libelf.a -lz
           python3 -m http.server 8099 --bind 127.0.0.1 >/dev/null 2>&1 &
           SERVER=$!
           sleep 1
-          sudo ./ebpf-probe connect.bpf.o 5 > events.txt 2>&1 &
-          PROBE=$!
+          sudo ./peepnet-ebpf connect.bpf.o > events.txt 2>&1 &
+          HELPER=$!
           sleep 2
           curl -s -m 4 -o /dev/null http://127.0.0.1:8099/ || true
-          wait $PROBE || true
           kill $SERVER 2>/dev/null || true
+          kill $HELPER 2>/dev/null || true
+          wait $HELPER || true
           cat events.txt
+          grep -q "ready" events.txt
           grep -q "addr=127.0.0.1 port=8099" events.txt
-          grep -q "событий: [1-9]" events.txt

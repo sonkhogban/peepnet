@@ -40,6 +40,34 @@ public static class AppPaths
         };
     }
 
+    /// <summary>
+    /// Ищет нативного помощника eBPF: бинарник peepnet-ebpf и объект
+    /// connect.bpf.o. Пакет кладёт их в /usr/lib/peepnet/ebpf, архивная
+    /// сборка — рядом с программой.
+    /// </summary>
+    public static bool TryLocateEbpfHelper(out string helperPath, out string bpfObjectPath)
+    {
+        var directories = new[]
+        {
+            "/usr/lib/peepnet/ebpf",
+            Path.Combine(AppContext.BaseDirectory, "ebpf")
+        };
+        foreach (var directory in directories)
+        {
+            var helper = Path.Combine(directory, "peepnet-ebpf");
+            var bpfObject = Path.Combine(directory, "connect.bpf.o");
+            if (File.Exists(helper) && File.Exists(bpfObject))
+            {
+                helperPath = helper;
+                bpfObjectPath = bpfObject;
+                return true;
+            }
+        }
+        helperPath = string.Empty;
+        bpfObjectPath = string.Empty;
+        return false;
+    }
+
     public static bool TryLocateGeoIp(out string countryPath, out string? asnPath)
     {
         countryPath = string.Empty;
