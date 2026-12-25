@@ -27,6 +27,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly GeoIpUpdater _geoIpUpdater = new();
     private readonly PcapRecorder _recorder = new();
     private readonly ContainerFlowSource _containerFlowSource = new(new RealProcFileSystem(), netlink: new ConntrackNetlinkReader());
+    private readonly ContainerScanThrottle _containerScan;
     private readonly ConntrackFlowPump _flowPump;
     private readonly DockerContainerNames _dockerNames = new();
     private readonly List<ConnectionRowViewModel> _rows = new();
@@ -175,6 +176,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
         DebugLog.Info($"dns-кэш: загружено записей: {savedDomains.Count}, файл: {AppPaths.DnsCachePath}");
         _flowPump = new ConntrackFlowPump(new ConntrackEventReader(), new RealProcFileSystem());
+        _containerScan = new ContainerScanThrottle(_containerFlowSource.Scan);
         if (AppPaths.TryGetSavedSessionDirectory(out var savedDirectory))
         {
             StartSession(savedDirectory);
@@ -198,7 +200,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         RebuildInterfaceMenu();
         RebuildNotificationMenu();
         _ = RefreshInterfaceDataAsync();
-        _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _timer.Tick += OnTimerTick;
         _timer.Start();
         UpdateStatus();
@@ -216,7 +218,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             domainLookup: LookupDomain,
             geoLookup: GeoColumnsForJournal,
             ptrLookup: _domainCache.Resolve,
-            containerScanner: _containerFlowSource.Scan,
+            containerScanner: _containerScan.Tick,
             eventRecords: _flowPump.ConsumePending);
         DebugLog.Info($"папка сеанса: {directory}, журнал: {_monitor.JournalPath}");
         OnPropertyChanged(nameof(JournalLabel));
@@ -657,7 +659,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     private void UpdateDiskSpaceWarningIfNeeded()
     {
         _diskSpaceTick++;
-        if (_diskSpaceTick % 10 != 0)
+        if (_diskSpaceTick % 100 != 0)
         {
             return;
         }
@@ -956,7 +958,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     private async Task RefreshInterfaceDataIfNeededAsync()
     {
         _interfaceDataTick++;
-        if (_interfaceDataTick % 10 != 0)
+        if (_interfaceDataTick % 100 != 0)
         {
             return;
         }
@@ -1095,7 +1097,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         }
         _dnsLogTick++;
-        if (_dnsLogTick % 30 != 0)
+        if (_dnsLogTick % 300 != 0)
         {
             return;
         }
@@ -1106,7 +1108,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     private void SaveDnsCacheTick()
     {
         _dnsSaveTick++;
-        if (_dnsSaveTick % 10 != 0)
+        if (_dnsSaveTick % 100 != 0)
         {
             return;
         }
