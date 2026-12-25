@@ -206,6 +206,14 @@
                                     <TextBlock Grid.Column="1" Text="{Binding DetailsRow.RemoteFull}"/>
                                 </Grid>
                                 <Grid ColumnDefinitions="150,*">
+                                    <TextBlock Classes="detailLabel" Text="{Binding Text.DetailsDomain}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding DetailsRow.DomainWithSourceText}" TextWrapping="Wrap"/>
+                                </Grid>
+                                <Grid ColumnDefinitions="150,*" IsVisible="{Binding DetailsRow.HasAlsoKnownAs}">
+                                    <TextBlock Classes="detailLabel" Text="{Binding Text.DetailsAlsoKnown}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding DetailsRow.AlsoKnownAsText}" TextWrapping="Wrap"/>
+                                </Grid>
+                                <Grid ColumnDefinitions="150,*">
                                     <TextBlock Classes="detailLabel" Text="{Binding Text.DetailsCountry}"/>
                                     <TextBlock Grid.Column="1" Text="{Binding DetailsRow.CountryText}" TextWrapping="Wrap"/>
                                 </Grid>

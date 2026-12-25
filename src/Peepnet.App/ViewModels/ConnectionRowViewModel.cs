@@ -68,6 +68,22 @@ public partial class ConnectionRowViewModel : ViewModelBase
         private set => SetProperty(ref _domainText, value);
     }
 
+    /// <summary>Домен колонки «Домен» с источником: «example.org (DNS)».</summary>
+    public string DomainWithSourceText => HasDomain
+        ? DomainText + " (" + (DomainFromPtr ? DomainSource.Ptr : DomainSource.Dns) + ")"
+        : "—";
+
+    private string _alsoKnownAsText = string.Empty;
+
+    /// <summary>Другие имена того же адреса (общие адреса CDN), через запятую.</summary>
+    public string AlsoKnownAsText
+    {
+        get => _alsoKnownAsText;
+        private set => SetProperty(ref _alsoKnownAsText, value);
+    }
+
+    public bool HasAlsoKnownAs => AlsoKnownAsText.Length > 0;
+
     private string _ptrText = "—";
 
     public string PtrText
@@ -104,6 +120,7 @@ public partial class ConnectionRowViewModel : ViewModelBase
         DomainText = host;
         HasDomain = true;
         DomainFromPtr = false;
+        OnPropertyChanged(nameof(DomainWithSourceText));
     }
 
     /// <summary>
@@ -119,6 +136,14 @@ public partial class ConnectionRowViewModel : ViewModelBase
         DomainText = host;
         HasDomain = true;
         DomainFromPtr = true;
+        OnPropertyChanged(nameof(DomainWithSourceText));
+    }
+
+    /// <summary>Другие имена того же адреса; показанный домен исключается.</summary>
+    public void SetAlsoKnownAs(IReadOnlyList<string> names)
+    {
+        AlsoKnownAsText = string.Join(", ",
+            names.Where(name => !name.Equals(DomainText, StringComparison.Ordinal)));
     }
 
     public void SetPtrName(string host)

@@ -58,6 +58,51 @@ public sealed class SniffedDnsCacheTests
     }
 
     [Fact]
+    public void OnMessage_TwoNamesForSameAddress_TryGetAllReturnsBothInOrder()
+    {
+        var cache = new SniffedDnsCache();
+
+        cache.OnMessage(Response("example.org", 1, 2, 3, 4));
+        cache.OnMessage(Response("download.db-ip.com", 1, 2, 3, 4));
+
+        var names = cache.TryGetAll(IPAddress.Parse("1.2.3.4"));
+        Assert.Equal(new[] { "example.org", "download.db-ip.com" }, names);
+    }
+
+    [Fact]
+    public void OnMessage_RepeatedName_NotDuplicatedInTryGetAll()
+    {
+        var cache = new SniffedDnsCache();
+
+        cache.OnMessage(Response("example.org", 1, 2, 3, 4));
+        cache.OnMessage(Response("example.org", 1, 2, 3, 4));
+
+        var names = cache.TryGetAll(IPAddress.Parse("1.2.3.4"));
+        Assert.Equal(new[] { "example.org" }, names);
+    }
+
+    [Fact]
+    public void TryGetAll_UnknownAddress_ReturnsEmpty()
+    {
+        var cache = new SniffedDnsCache();
+
+        Assert.Empty(cache.TryGetAll(IPAddress.Parse("9.9.9.9")));
+    }
+
+    [Fact]
+    public void Import_SavedEntry_TryGetAllContainsName()
+    {
+        var cache = new SniffedDnsCache();
+
+        cache.Import(new Dictionary<IPAddress, string>
+        {
+            [IPAddress.Parse("1.2.3.4")] = "example.com"
+        });
+
+        Assert.Equal(new[] { "example.com" }, cache.TryGetAll(IPAddress.Parse("1.2.3.4")));
+    }
+
+    [Fact]
     public void OnMessage_MultipleMessages_AllAvailable()
     {
         var cache = new SniffedDnsCache();

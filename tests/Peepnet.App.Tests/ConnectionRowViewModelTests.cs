@@ -83,6 +83,78 @@ public sealed class ConnectionRowViewModelTests
     }
 
     [Fact]
+    public void DomainWithSourceText_NoDomain_Dash()
+    {
+        Assert.Equal("—", Row().DomainWithSourceText);
+    }
+
+    [Fact]
+    public void SetDomain_DomainWithSourceText_ShowsDns()
+    {
+        var row = Row();
+
+        row.SetDomain("example.org");
+
+        Assert.Equal("example.org (DNS)", row.DomainWithSourceText);
+    }
+
+    [Fact]
+    public void SetPtrDomainIfEmpty_DomainWithSourceText_ShowsPtr()
+    {
+        var row = Row();
+
+        row.SetPtrDomainIfEmpty("ptr.example.com");
+
+        Assert.Equal("ptr.example.com (PTR)", row.DomainWithSourceText);
+    }
+
+    [Fact]
+    public void SetDomain_AfterPtr_DomainWithSourceTextSwitchesToDns()
+    {
+        var row = Row();
+        row.SetPtrDomainIfEmpty("ptr.example.com");
+
+        row.SetDomain("example.org");
+
+        Assert.Equal("example.org (DNS)", row.DomainWithSourceText);
+    }
+
+    [Fact]
+    public void SetAlsoKnownAs_ExcludesShownDomain()
+    {
+        var row = Row();
+        row.SetDomain("example.org");
+
+        row.SetAlsoKnownAs(new[] { "example.org", "download.db-ip.com", "example.com" });
+
+        Assert.Equal("download.db-ip.com, example.com", row.AlsoKnownAsText);
+        Assert.True(row.HasAlsoKnownAs);
+    }
+
+    [Fact]
+    public void SetAlsoKnownAs_EmptyList_HasAlsoKnownAsFalse()
+    {
+        var row = Row();
+        row.SetDomain("example.org");
+        row.SetAlsoKnownAs(new[] { "download.db-ip.com" });
+
+        row.SetAlsoKnownAs(Array.Empty<string>());
+
+        Assert.Equal(string.Empty, row.AlsoKnownAsText);
+        Assert.False(row.HasAlsoKnownAs);
+    }
+
+    [Fact]
+    public void SetAlsoKnownAs_RowWithoutDomain_ShowsAllNames()
+    {
+        var row = Row();
+
+        row.SetAlsoKnownAs(new[] { "example.org", "download.db-ip.com" });
+
+        Assert.Equal("example.org, download.db-ip.com", row.AlsoKnownAsText);
+    }
+
+    [Fact]
     public void GeoInfo_DefaultsToDash()
     {
         Assert.Equal("—", Row().CountryText);

@@ -1222,6 +1222,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
     }
 
+    private readonly HashSet<IPAddress> _ptrLoggedAddresses = new();
+
     private void ResolvePtrName(ConnectionRowViewModel row)
     {
         if (!row.Record.HasRemote)
@@ -1231,11 +1233,12 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         var address = row.Record.RemoteAddress;
         _domainCache.Resolve(address).ContinueWith(task =>
         {
-            if (task.IsFaulted || task.Result is null)
+            var host = task.IsFaulted ? null : task.Result;
+            LogPtrAnswer(address, host);
+            if (host is null)
             {
                 return;
             }
-            var host = task.Result;
             Dispatcher.UIThread.Post(() =>
             {
                 row.SetPtrName(host);
@@ -1244,16 +1247,28 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         });
     }
 
+    private void LogPtrAnswer(IPAddress address, string? host)
+    {
+        lock (_ptrLoggedAddresses)
+        {
+            if (!_ptrLoggedAddresses.Add(address))
+            {
+                return;
+            }
+        }
+        DebugLog.Info("ptr: " + address + " → " + (host is null ? "(нет записи)" : host));
+    }
+
     private void FillDomains()
     {
         foreach (var row in _rows)
         {
-            if ((row.HasDomain && !row.DomainFromPtr) || !row.Record.HasRemote)
+            if (!row.Record.HasRemote)
             {
                 continue;
             }
             var domain = LookupDomain(row.Record.RemoteAddress);
-            if (domain is not null)
+            if (domain is not null && (!row.HasDomain || row.DomainFromPtr))
             {
                 row.SetDomain(domain);
                 if (_domainLogCount < 20)
@@ -1262,6 +1277,20 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
                     DebugLog.Info($"домен: {row.Record.RemoteAddress} → {domain}");
                 }
             }
+            FillAlsoKnownAs(row);
+        }
+    }
+
+    private void FillAlsoKnownAs(ConnectionRowViewModel row)
+    {
+        var names = _sniffedCache.TryGetAll(row.Record.RemoteAddress);
+        if (names.Count > 1)
+        {
+            row.SetAlsoKnownAs(names);
+        }
+        else if (row.HasAlsoKnownAs)
+        {
+            row.SetAlsoKnownAs(Array.Empty<string>());
         }
     }
 

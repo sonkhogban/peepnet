@@ -42,6 +42,7 @@ public sealed class StringsViewModel
     public string DetailsCountry => Localizer.Get(StringKey.DetailsCountry);
     public string DetailsOrganization => Localizer.Get(StringKey.DetailsOrganization);
     public string DetailsDomain => Localizer.Get(StringKey.DetailsDomain);
+    public string DetailsAlsoKnown => Localizer.Get(StringKey.DetailsAlsoKnown);
     public string DetailsPtr => Localizer.Get(StringKey.DetailsPtr);
     public string DetailsFirstSeen => Localizer.Get(StringKey.DetailsFirstSeen);
     public string DetailsClosedAt => Localizer.Get(StringKey.DetailsClosedAt);
