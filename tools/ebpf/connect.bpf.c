@@ -1,7 +1,6 @@
 // Прототип фазы 1: событие connect() в момент системного вызова.
 // Трейспоинт syscalls/sys_enter_connect, события уходят в ring buffer.
 // Компиляция: clang -O2 -g -target bpf -D__TARGET_ARCH_x86 -c connect.bpf.c
-// Требует libbpf-dev 1.5+ (bpf_ringbuf_submit с двумя аргументами).
 #include <linux/bpf.h>
 #include <bpf/bpf_helpers.h>
 
@@ -51,7 +50,6 @@ SEC("tracepoint/syscalls/sys_enter_connect")
 int trace_connect(struct sys_enter_connect_ctx *ctx)
 {
     struct sockaddr_flat sa = {};
-    struct connect_event ev = {};
 
     if (ctx->uservalue == 0)
         return 0;
@@ -60,20 +58,24 @@ int trace_connect(struct sys_enter_connect_ctx *ctx)
     if (sa.family != AF_INET_ && sa.family != AF_INET6_)
         return 0;
 
+    struct connect_event *ev = bpf_ringbuf_reserve(&events, sizeof(struct connect_event), 0);
+    if (!ev)
+        return 0;
+
     __u64 pid_tgid = bpf_get_current_pid_tgid();
     __u64 uid_gid = bpf_get_current_uid_gid();
 
-    ev.tgid = pid_tgid >> 32;
-    ev.tid  = (__u32)pid_tgid;
-    ev.uid  = (__u32)uid_gid;
-    ev.fd   = (__s32)ctx->fd;
-    ev.family = sa.family;
-    ev.port = sa.port;
+    ev->tgid = pid_tgid >> 32;
+    ev->tid  = (__u32)pid_tgid;
+    ev->uid  = (__u32)uid_gid;
+    ev->fd   = (__s32)ctx->fd;
+    ev->family = sa.family;
+    ev->port = sa.port;
     if (sa.family == AF_INET_)
-        ev.addr_v4 = sa.addr_v4;
+        ev->addr_v4 = sa.addr_v4;
     else
-        __builtin_memcpy(ev.addr_v6, sa.addr_v6, 16);
+        __builtin_memcpy(ev->addr_v6, sa.addr_v6, 16);
 
-    bpf_ringbuf_submit(&events, &ev);
+    bpf_ringbuf_submit(ev, 0);
     return 0;
 }
