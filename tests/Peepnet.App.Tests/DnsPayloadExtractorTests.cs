@@ -226,6 +226,95 @@ public sealed class DnsPayloadExtractorTests
         Assert.Null(DnsPayloadExtractor.TryExtractIpPacket(LinkLayers.LinuxSll, Array.Empty<byte>()));
     }
 
+    private static byte[] ClientHelloBytes()
+    {
+        return new byte[]
+        {
+            0x16, 0x03, 0x03, 0x00, 0x2F,
+            0x01, 0x00, 0x00, 0x2B,
+            0x03, 0x03,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00,
+            0x00, 0x02, 0x13, 0x01,
+            0x01, 0x00,
+            0x00, 0x0C,
+            0x00, 0x00, 0x00, 0x0A, 0x00, 0x08, 0x00, 0x00, 0x06, 0x65, 0x78, 0x61, 0x6D
+        };
+    }
+
+    [Fact]
+    public void TryExtractTcpPayload_EthernetHttps_ReturnsDestinationAndData()
+    {
+        var payload = ClientHelloBytes();
+        var frame = WrapEthernet(Ipv4Tcp(payload, srcPort: ClientPort, dstPort: 443));
+
+        var segment = DnsPayloadExtractor.TryExtractTcpPayload(LinkLayers.Ethernet, frame);
+
+        Assert.NotNull(segment);
+        Assert.Equal(IPAddress.Parse("8.8.8.8"), segment!.Destination);
+        Assert.Equal(payload, segment.Data);
+    }
+
+    [Fact]
+    public void TryExtractTcpPayload_OtherDestinationPort_Null()
+    {
+        var frame = WrapEthernet(Ipv4Tcp(ClientHelloBytes(), srcPort: ClientPort, dstPort: 80));
+
+        Assert.Null(DnsPayloadExtractor.TryExtractTcpPayload(LinkLayers.Ethernet, frame));
+    }
+
+    [Fact]
+    public void TryExtractTcpPayload_IncomingHttps_Null()
+    {
+        var frame = WrapEthernet(Ipv4Tcp(ClientHelloBytes(), srcPort: 443, dstPort: ClientPort));
+
+        Assert.Null(DnsPayloadExtractor.TryExtractTcpPayload(LinkLayers.Ethernet, frame));
+    }
+
+    [Fact]
+    public void TryExtractTcpPayload_WithTcpOptions_DataStillExtracted()
+    {
+        // 24 байта заголовка TCP (5 слов + 4 байта опций)
+        var payload = ClientHelloBytes();
+        var frame = WrapEthernet(Ipv4Tcp(payload, srcPort: ClientPort, dstPort: 443, dataOffsetWords: 6));
+
+        var segment = DnsPayloadExtractor.TryExtractTcpPayload(LinkLayers.Ethernet, frame);
+
+        Assert.NotNull(segment);
+        Assert.Equal(payload, segment!.Data);
+    }
+
+    [Fact]
+    public void TryExtractTcpPayload_NoTcpData_Null()
+    {
+        var frame = WrapEthernet(Ipv4Tcp(Array.Empty<byte>(), srcPort: ClientPort, dstPort: 443));
+
+        Assert.Null(DnsPayloadExtractor.TryExtractTcpPayload(LinkLayers.Ethernet, frame));
+    }
+
+    [Fact]
+    public void TryExtractTcpPayload_UdpPacket_Null()
+    {
+        var frame = WrapEthernet(Ipv4Udp(DnsResponse(), srcPort: DnsPort, dstPort: ClientPort));
+
+        Assert.Null(DnsPayloadExtractor.TryExtractTcpPayload(LinkLayers.Ethernet, frame));
+    }
+
+    [Fact]
+    public void TryExtractTcpPayload_Ipv6Https_ReturnsDestinationAndData()
+    {
+        var payload = ClientHelloBytes();
+        var frame = WrapEthernet(Ipv6Tcp(payload, srcPort: ClientPort, dstPort: 443));
+
+        var segment = DnsPayloadExtractor.TryExtractTcpPayload(LinkLayers.Ethernet, frame);
+
+        Assert.NotNull(segment);
+        Assert.Equal(IPAddress.IPv6Loopback, segment!.Destination);
+        Assert.Equal(payload, segment.Data);
+    }
+
     private static byte[] DnsResponse()
     {
         var message = new List<byte>
@@ -323,6 +412,54 @@ public sealed class DnsPayloadExtractorTests
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x50, 0x02, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00
         }.ToArray();
+    }
+
+    private static byte[] Ipv4Tcp(byte[] payload, ushort srcPort, ushort dstPort, int dataOffsetWords = 5)
+    {
+        var optionsLength = (dataOffsetWords - 5) * 4;
+        var tcpLength = dataOffsetWords * 4 + payload.Length;
+        var totalLength = (ushort)(20 + tcpLength);
+        var packet = new List<byte>
+        {
+            0x45, 0x00,
+            (byte)(totalLength >> 8), (byte)totalLength,
+            0x00, 0x01, 0x00, 0x00, 0x40, 0x06, 0x00, 0x00,
+            10, 0, 0, 5,
+            8, 8, 8, 8
+        };
+        packet.AddRange(BuildTcp(payload, srcPort, dstPort, dataOffsetWords, optionsLength));
+        return packet.ToArray();
+    }
+
+    private static byte[] Ipv6Tcp(byte[] payload, ushort srcPort, ushort dstPort)
+    {
+        var tcp = BuildTcp(payload, srcPort, dstPort, dataOffsetWords: 5, optionsLength: 0);
+        var header = new List<byte>
+        {
+            0x60, 0x00, 0x00, 0x00,
+            (byte)(tcp.Count >> 8), (byte)tcp.Count,
+            6, 0x40
+        };
+        // адрес отправителя — нули, получателя — ::1
+        header.AddRange(new byte[16]);
+        header.AddRange(new byte[15]);
+        header.Add(0x01);
+        header.AddRange(tcp);
+        return header.ToArray();
+    }
+
+    private static List<byte> BuildTcp(byte[] payload, ushort srcPort, ushort dstPort, int dataOffsetWords, int optionsLength)
+    {
+        var tcp = new List<byte>
+        {
+            (byte)(srcPort >> 8), (byte)srcPort,
+            (byte)(dstPort >> 8), (byte)dstPort,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            (byte)(dataOffsetWords << 4), 0x18, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00
+        };
+        tcp.AddRange(new byte[optionsLength]);
+        tcp.AddRange(payload);
+        return tcp;
     }
 
     private static byte[] WrapEthernet(byte[] ip)

@@ -26,6 +26,9 @@ public enum TcpState
 
 public sealed record ProcessInfo(int Pid, string Name, string Path);
 
+/// <summary>Домен соединения и его источник: DNS, PTR или SNI.</summary>
+public sealed record DomainInfo(string Domain, string Source);
+
 public sealed record ConnectionRecord(
     int Pid,
     string ProcessName,

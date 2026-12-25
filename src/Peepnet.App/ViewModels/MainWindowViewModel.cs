@@ -171,11 +171,28 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         _domainCache = new DomainCache(new SystemHostResolver());
         _sniffedCache = new SniffedDnsCache();
         var savedDomains = DnsCacheFile.Load(AppPaths.DnsCachePath, DateTime.Now, DnsCacheLifetime);
-        if (savedDomains.Count > 0)
+        var savedSni = new Dictionary<IPAddress, string>();
+        var savedDns = new Dictionary<IPAddress, string>();
+        foreach (var (address, cached) in savedDomains)
         {
-            _sniffedCache.Import(savedDomains);
+            if (cached.FromSni)
+            {
+                savedSni[address] = cached.Domain;
+            }
+            else
+            {
+                savedDns[address] = cached.Domain;
+            }
         }
-        DebugLog.Info($"dns-кэш: загружено записей: {savedDomains.Count}, файл: {AppPaths.DnsCachePath}");
+        if (savedSni.Count > 0)
+        {
+            _sniffedCache.ImportSni(savedSni);
+        }
+        if (savedDns.Count > 0)
+        {
+            _sniffedCache.Import(savedDns);
+        }
+        DebugLog.Info($"dns-кэш: загружено записей: {savedDomains.Count} (SNI: {savedSni.Count}), файл: {AppPaths.DnsCachePath}");
         _flowPump = new ConntrackFlowPump(new ConntrackEventReader(), new RealProcFileSystem());
         _ebpfPump = CreateEbpfPump();
         _containerScan = new ContainerScanThrottle(_containerFlowSource.Scan);
@@ -287,9 +304,15 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         return sniffer;
     }
 
-    private string? LookupDomain(IPAddress address)
+    private DomainInfo? LookupDomain(IPAddress address)
     {
-        return _sniffedCache.TryGet(address);
+        var sni = _sniffedCache.TryGetSni(address);
+        if (sni is not null)
+        {
+            return new DomainInfo(sni, DomainSource.Sni);
+        }
+        var dns = _sniffedCache.TryGetDns(address);
+        return dns is null ? null : new DomainInfo(dns, DomainSource.Dns);
     }
 
     private (string Country, string Organization) GeoColumnsForJournal(IPAddress address)
@@ -1158,7 +1181,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void SaveDnsCache()
     {
-        if (DnsCacheFile.Save(AppPaths.DnsCachePath, _sniffedCache.Snapshot(), DateTime.Now))
+        if (DnsCacheFile.Save(AppPaths.DnsCachePath, _sniffedCache.SnapshotWithSources(), DateTime.Now))
         {
             return;
         }
@@ -1308,14 +1331,33 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             {
                 continue;
             }
-            var domain = LookupDomain(row.Record.RemoteAddress);
-            if (domain is not null && (!row.HasDomain || row.DomainFromPtr))
+            if (row.DomainFromSni)
             {
-                row.SetDomain(domain);
+                FillAlsoKnownAs(row);
+                continue;
+            }
+            var address = row.Record.RemoteAddress;
+            var sni = _sniffedCache.TryGetSni(address);
+            if (sni is not null)
+            {
+                row.SetSniDomain(sni);
                 if (_domainLogCount < 20)
                 {
                     _domainLogCount++;
-                    DebugLog.Info($"домен: {row.Record.RemoteAddress} → {domain}");
+                    DebugLog.Info($"sni-домен: {address} → {sni}");
+                }
+            }
+            else
+            {
+                var domain = _sniffedCache.TryGetDns(address);
+                if (domain is not null && (!row.HasDomain || row.DomainFromPtr))
+                {
+                    row.SetDomain(domain);
+                    if (_domainLogCount < 20)
+                    {
+                        _domainLogCount++;
+                        DebugLog.Info($"домен: {address} → {domain}");
+                    }
                 }
             }
             FillAlsoKnownAs(row);

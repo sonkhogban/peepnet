@@ -7,6 +7,8 @@ public static class DomainSource
     public const string Dns = "DNS";
 
     public const string Ptr = "PTR";
+
+    public const string Sni = "SNI";
 }
 
 public sealed class CsvJournalWriter : IDisposable

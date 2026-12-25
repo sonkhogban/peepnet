@@ -120,6 +120,52 @@ public sealed class ConnectionRowViewModelTests
     }
 
     [Fact]
+    public void SetSniDomain_DomainWithSourceText_ShowsSni()
+    {
+        var row = Row();
+
+        row.SetSniDomain("example.org");
+
+        Assert.Equal("example.org (SNI)", row.DomainWithSourceText);
+        Assert.True(row.DomainFromSni);
+    }
+
+    [Fact]
+    public void SetPtrDomainIfEmpty_DoesNotOverwriteSniDomain()
+    {
+        var row = Row();
+        row.SetSniDomain("example.org");
+
+        row.SetPtrDomainIfEmpty("ptr.example.com");
+
+        Assert.Equal("example.org", row.DomainText);
+        Assert.True(row.DomainFromSni);
+    }
+
+    [Fact]
+    public void SetDomain_ResetSniMark()
+    {
+        var row = Row();
+        row.SetSniDomain("example.org");
+
+        row.SetDomain("dns.example.org");
+
+        Assert.Equal("dns.example.org (DNS)", row.DomainWithSourceText);
+        Assert.False(row.DomainFromSni);
+    }
+
+    [Fact]
+    public void SetAlsoKnownAs_SniDomainExcluded()
+    {
+        var row = Row();
+        row.SetSniDomain("example.com");
+
+        row.SetAlsoKnownAs(new[] { "example.org", "example.com", "download.db-ip.com" });
+
+        Assert.Equal("example.org, download.db-ip.com", row.AlsoKnownAsText);
+    }
+
+    [Fact]
     public void SetAlsoKnownAs_ExcludesShownDomain()
     {
         var row = Row();

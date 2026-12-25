@@ -230,12 +230,31 @@ public sealed class ConnectionMonitorTests : IDisposable
             _directory,
             SessionStarted,
             () => Now,
-            domainLookup: _ => "example.org");
+            domainLookup: _ => new DomainInfo("example.org", DomainSource.Dns));
 
         monitor.Poll();
 
         var lines = ReadJournal(monitor.JournalPath);
         Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,example.org,DNS,,", lines[1]);
+    }
+
+    [Fact]
+    public void Poll_SniName_WrittenToJournalWithSniMark()
+    {
+        var fileSystem = BuildFirefoxProc();
+        fileSystem.AddFile("/proc/net/tcp", Line("0100007F:C350", "04030201:01BB", "01", "999"));
+        using var monitor = new ConnectionMonitor(
+            fileSystem,
+            "/proc",
+            _directory,
+            SessionStarted,
+            () => Now,
+            domainLookup: _ => new DomainInfo("example.org", DomainSource.Sni));
+
+        monitor.Poll();
+
+        var lines = ReadJournal(monitor.JournalPath);
+        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,example.org,SNI,,", lines[1]);
     }
 
     [Fact]
@@ -310,7 +329,7 @@ public sealed class ConnectionMonitorTests : IDisposable
             _directory,
             SessionStarted,
             () => Now,
-            domainLookup: _ => "example.org",
+            domainLookup: _ => new DomainInfo("example.org", DomainSource.Dns),
             ptrLookup: _ => throw new InvalidOperationException("PTR не должен запрашиваться"));
 
         monitor.Poll();

@@ -68,9 +68,11 @@ public partial class ConnectionRowViewModel : ViewModelBase
         private set => SetProperty(ref _domainText, value);
     }
 
-    /// <summary>Домен колонки «Домен» с источником: «example.org (DNS)».</summary>
+    /// <summary>Домен колонки «Домен» с источником: «example.org (SNI)».</summary>
     public string DomainWithSourceText => HasDomain
-        ? DomainText + " (" + (DomainFromPtr ? DomainSource.Ptr : DomainSource.Dns) + ")"
+        ? DomainText + " ("
+            + (DomainFromSni ? DomainSource.Sni : DomainFromPtr ? DomainSource.Ptr : DomainSource.Dns)
+            + ")"
         : "—";
 
     private string _alsoKnownAsText = string.Empty;
@@ -120,6 +122,20 @@ public partial class ConnectionRowViewModel : ViewModelBase
         DomainText = host;
         HasDomain = true;
         DomainFromPtr = false;
+        DomainFromSni = false;
+        OnPropertyChanged(nameof(DomainWithSourceText));
+    }
+
+    /// <summary>
+    /// Точное имя из TLS-рукопожатия. DNS-ответ и PTR его больше не
+    /// перезаписывают: имя назвал сам сервер рукопожатия.
+    /// </summary>
+    public void SetSniDomain(string host)
+    {
+        DomainText = host;
+        HasDomain = true;
+        DomainFromPtr = false;
+        DomainFromSni = true;
         OnPropertyChanged(nameof(DomainWithSourceText));
     }
 
@@ -169,6 +185,9 @@ public partial class ConnectionRowViewModel : ViewModelBase
     public bool HasDomain { get; private set; }
 
     public bool DomainFromPtr { get; private set; }
+
+    /// <summary>Домен из TLS-рукопожатия: точное имя соединения.</summary>
+    public bool DomainFromSni { get; private set; }
 
     public void RefreshLanguage()
     {

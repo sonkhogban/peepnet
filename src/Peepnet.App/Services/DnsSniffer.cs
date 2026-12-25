@@ -1,3 +1,4 @@
+using System.Net;
 using PacketDotNet;
 using Peepnet.Core;
 using SharpPcap;
@@ -13,8 +14,10 @@ public sealed class DnsSniffer : IDisposable
     private readonly List<ILiveDevice> _devices = new();
     private readonly HashSet<LinkLayers> _loggedParseFailures = new();
     private readonly object _gate = new();
+    private readonly HashSet<IPAddress> _loggedSniAddresses = new();
     private int _packetsSeen;
     private int _answersSeen;
+    private int _sniSeen;
 
     public DnsSniffer(SniffedDnsCache cache)
     {
@@ -28,6 +31,9 @@ public sealed class DnsSniffer : IDisposable
     public int PacketsSeen => _packetsSeen;
 
     public int AnswersSeen => _answersSeen;
+
+    /// <summary>Имён из TLS-рукопожатий разобрано. Для диагностики.</summary>
+    public int SniSeen => _sniSeen;
 
     public void Start()
     {
@@ -114,7 +120,7 @@ public sealed class DnsSniffer : IDisposable
                 Snaplen = SnapLength,
                 ReadTimeout = ReadTimeoutMilliseconds
             });
-            device.Filter = "port 53";
+            device.Filter = "port 53 or (tcp dst port 443)";
             device.OnPacketArrival += OnPacketArrival;
             device.StartCapture();
             _devices.Add(device);
@@ -142,23 +148,52 @@ public sealed class DnsSniffer : IDisposable
             Interlocked.Increment(ref _packetsSeen);
             var raw = capture.GetPacket();
             var payload = DnsPayloadExtractor.TryExtractUdpPayload(raw.LinkLayerType, raw.Data);
-            if (payload is null || payload.Length == 0)
+            if (payload is not null && payload.Length > 0)
             {
-                LogParseFailure(raw.LinkLayerType);
+                var stored = _cache.OnMessage(payload);
+                if (stored > 0)
+                {
+                    var answers = Interlocked.Add(ref _answersSeen, stored);
+                    if (answers % 50 < stored)
+                    {
+                        DebugLog.Info($"sniffer: DNS-ответов разобрано: {answers}, пакетов: {_packetsSeen}");
+                    }
+                }
                 return;
             }
-            var stored = _cache.OnMessage(payload);
-            if (stored > 0)
-            {
-                var answers = Interlocked.Add(ref _answersSeen, stored);
-                if (answers % 50 < stored)
-                {
-                    DebugLog.Info($"sniffer: DNS-ответов разобрано: {answers}, пакетов: {_packetsSeen}");
-                }
-            }
+            TryReadClientHello(raw);
         }
         catch
         {
+        }
+    }
+
+    /// <summary>
+    /// Имя сайта из TLS-рукопожатия исходящего HTTPS-соединения: точное имя
+    /// для кэша, приоритетнее DNS-ответа. Не-рукопожатие — обычное дело,
+    /// молча пропускаем.
+    /// </summary>
+    private void TryReadClientHello(RawCapture raw)
+    {
+        var segment = DnsPayloadExtractor.TryExtractTcpPayload(raw.LinkLayerType, raw.Data);
+        if (segment is null)
+        {
+            LogParseFailure(raw.LinkLayerType);
+            return;
+        }
+        var name = TlsClientHelloParser.TryParseServerName(segment.Data);
+        if (name is null)
+        {
+            return;
+        }
+        _cache.RememberSni(segment.Destination, name);
+        var seen = Interlocked.Increment(ref _sniSeen);
+        lock (_loggedSniAddresses)
+        {
+            if (_loggedSniAddresses.Add(segment.Destination))
+            {
+                DebugLog.Info($"sni: {segment.Destination} → {name} (имён: {seen})");
+            }
         }
     }
 
@@ -171,7 +206,7 @@ public sealed class DnsSniffer : IDisposable
                 return;
             }
         }
-        DebugLog.Info("sniffer: пакет порта 53 не разобран как UDP DNS (формат канала: " + linkLayerType + ")");
+            DebugLog.Info("sniffer: пакет не разобран (формат канала: " + linkLayerType + ")");
     }
 
     public void Dispose()

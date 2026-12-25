@@ -148,6 +148,70 @@ public sealed class SniffedDnsCacheTests
     }
 
     [Fact]
+    public void RememberSni_TryGetReturnsSniName()
+    {
+        var cache = new SniffedDnsCache();
+
+        cache.RememberSni(IPAddress.Parse("1.2.3.4"), "example.com");
+
+        Assert.Equal("example.com", cache.TryGet(IPAddress.Parse("1.2.3.4")));
+        Assert.Equal("example.com", cache.TryGetSni(IPAddress.Parse("1.2.3.4")));
+    }
+
+    [Fact]
+    public void RememberSni_OverDnsName_SniWinsInTryGet()
+    {
+        var cache = new SniffedDnsCache();
+        cache.OnMessage(Response("example.org", 1, 2, 3, 4));
+
+        cache.RememberSni(IPAddress.Parse("1.2.3.4"), "example.com");
+
+        Assert.Equal("example.com", cache.TryGet(IPAddress.Parse("1.2.3.4")));
+        Assert.Equal("example.org", cache.TryGetDns(IPAddress.Parse("1.2.3.4")));
+    }
+
+    [Fact]
+    public void RememberSni_NameAppearsInTryGetAll()
+    {
+        var cache = new SniffedDnsCache();
+        cache.OnMessage(Response("example.org", 1, 2, 3, 4));
+
+        cache.RememberSni(IPAddress.Parse("1.2.3.4"), "example.com");
+
+        Assert.Equal(new[] { "example.org", "example.com" }, cache.TryGetAll(IPAddress.Parse("1.2.3.4")));
+    }
+
+    [Fact]
+    public void ImportSni_LoadedName_AvailableAsSni()
+    {
+        var cache = new SniffedDnsCache();
+
+        cache.ImportSni(new Dictionary<IPAddress, string>
+        {
+            [IPAddress.Parse("1.2.3.4")] = "example.com"
+        });
+
+        Assert.Equal("example.com", cache.TryGetSni(IPAddress.Parse("1.2.3.4")));
+        Assert.Equal(new[] { "example.com" }, cache.TryGetAll(IPAddress.Parse("1.2.3.4")));
+    }
+
+    [Fact]
+    public void SnapshotWithSources_SniAndDnsMarked()
+    {
+        var cache = new SniffedDnsCache();
+        cache.OnMessage(Response("example.org", 1, 2, 3, 4));
+        cache.RememberSni(IPAddress.Parse("5.6.7.8"), "example.com");
+
+        var snapshot = cache.SnapshotWithSources();
+
+        var dnsEntry = Assert.Single(snapshot.Where(entry => entry.Address.Equals(IPAddress.Parse("1.2.3.4"))));
+        Assert.False(dnsEntry.FromSni);
+        var sniEntry = Assert.Single(snapshot.Where(entry => entry.Address.Equals(IPAddress.Parse("5.6.7.8"))));
+        Assert.True(sniEntry.FromSni);
+        Assert.Equal("example.com", sniEntry.Domain);
+    }
+
+    [Fact]
     public void Snapshot_ContainsCurrentMappings()
     {
         var cache = new SniffedDnsCache();

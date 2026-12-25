@@ -13,7 +13,7 @@ public sealed class ConnectionMonitor : IDisposable
     private readonly ConnectionTracker _tracker = new();
     private readonly CsvJournalWriter _journal;
     private readonly Func<DateTime> _clock;
-    private readonly Func<IPAddress, string?>? _domainLookup;
+    private readonly Func<IPAddress, DomainInfo?>? _domainLookup;
     private readonly Func<IPAddress, (string Country, string Organization)>? _geoLookup;
     private readonly Func<IPAddress, Task<string?>>? _ptrLookup;
     private readonly TimeSpan _ptrTimeout;
@@ -28,7 +28,7 @@ public sealed class ConnectionMonitor : IDisposable
         DateTime sessionStarted,
         Func<DateTime>? clock = null,
         string? journalHeader = null,
-        Func<IPAddress, string?>? domainLookup = null,
+        Func<IPAddress, DomainInfo?>? domainLookup = null,
         Func<IPAddress, (string Country, string Organization)>? geoLookup = null,
         Func<IPAddress, Task<string?>>? ptrLookup = null,
         TimeSpan? ptrTimeout = null,
@@ -94,11 +94,11 @@ public sealed class ConnectionMonitor : IDisposable
 
     private void EnqueueJournalRow(ConnectionRecord connection, DateTime seenAt)
     {
-        var domain = _domainLookup?.Invoke(connection.RemoteAddress);
-        var ptr = domain is null ? StartPtrLookup(connection.RemoteAddress) : null;
+        var info = _domainLookup?.Invoke(connection.RemoteAddress);
+        var ptr = info is null ? StartPtrLookup(connection.RemoteAddress) : null;
         lock (_queueLock)
         {
-            _pending = WriteJournalRowAsync(connection, seenAt, domain, ptr, _pending);
+            _pending = WriteJournalRowAsync(connection, seenAt, info, ptr, _pending);
         }
     }
 
@@ -121,13 +121,19 @@ public sealed class ConnectionMonitor : IDisposable
     private async Task WriteJournalRowAsync(
         ConnectionRecord connection,
         DateTime seenAt,
-        string? domain,
+        DomainInfo? info,
         Task<string?>? ptr,
         Task previous)
     {
         await previous.ConfigureAwait(false);
-        var source = DomainSource.Dns;
-        if (domain is null)
+        string? domain = null;
+        var source = string.Empty;
+        if (info is not null)
+        {
+            domain = info.Domain;
+            source = info.Source;
+        }
+        else
         {
             source = DomainSource.Ptr;
             if (ptr is not null)
