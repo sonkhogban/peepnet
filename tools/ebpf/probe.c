@@ -23,6 +23,7 @@ struct connect_event {
     __u16 port;
     __u32 addr_v4;
     __u8  addr_v6[16];
+    char  comm[16];
 };
 
 static volatile sig_atomic_t g_stop = 0;
@@ -41,13 +42,15 @@ static int handle_event(void *ctx, void *data, size_t size)
         return 0;
     const struct connect_event *ev = data;
     char addr[INET6_ADDRSTRLEN] = {0};
+    char comm[17] = {0};
     const char *fam = ev->family == AF_INET ? "IPv4" : "IPv6";
     if (ev->family == AF_INET)
         inet_ntop(AF_INET, &ev->addr_v4, addr, sizeof(addr));
     else
         inet_ntop(AF_INET6, ev->addr_v6, addr, sizeof(addr));
-    printf("connect tgid=%u tid=%u uid=%u fd=%d af=%s addr=%s port=%u\n",
-           ev->tgid, ev->tid, ev->uid, ev->fd, fam, addr, ntohs(ev->port));
+    memcpy(comm, ev->comm, 16);
+    printf("connect tgid=%u tid=%u uid=%u fd=%d af=%s addr=%s port=%u comm=%s\n",
+           ev->tgid, ev->tid, ev->uid, ev->fd, fam, addr, ntohs(ev->port), comm);
     g_count++;
     return 0;
 }

@@ -27,6 +27,7 @@ struct connect_event {
     __u16 port;      // сетевой порядок байтов
     __u32 addr_v4;   // сетевой порядок байтов
     __u8  addr_v6[16];
+    char  comm[16];  // имя процесса
 };
 
 struct {
@@ -75,6 +76,7 @@ int trace_connect(struct sys_enter_connect_ctx *ctx)
         ev->addr_v4 = sa.addr_v4;
     else
         __builtin_memcpy(ev->addr_v6, sa.addr_v6, 16);
+    bpf_get_current_comm(ev->comm, sizeof(ev->comm));
 
     bpf_ringbuf_submit(ev, 0);
     return 0;
