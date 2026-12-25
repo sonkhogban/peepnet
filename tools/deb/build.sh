@@ -26,7 +26,8 @@ mkdir -p "$EBPF_DIR"
 clang -O2 -g -target bpf -D__TARGET_ARCH_x86 -I/usr/include/x86_64-linux-gnu \
   -c "$ROOT/tools/ebpf/connect.bpf.c" -o "$EBPF_DIR/connect.bpf.o"
 clang -O2 -g "$ROOT/tools/ebpf/peepnet-ebpf.c" -o "$EBPF_DIR/peepnet-ebpf" \
-  /usr/lib/x86_64-linux-gnu/libbpf.a /usr/lib/x86_64-linux-gnu/libelf.a -lz
+  /usr/lib/x86_64-linux-gnu/libbpf.a /usr/lib/x86_64-linux-gnu/libelf.a \
+  /usr/lib/x86_64-linux-gnu/libzstd.a -lz
 
 install -m 755 "$ROOT/tools/deb/peepnet" "$STAGE/usr/bin/peepnet"
 install -m 644 "$ROOT/tools/deb/peepnet.desktop" "$STAGE/usr/share/applications/peepnet.desktop"

@@ -18,7 +18,7 @@ jobs:
         with:
           dotnet-version: 8.0.x
       - name: Установить инструменты
-        run: sudo apt-get update && sudo apt-get install -y lintian desktop-file-utils libxml2-utils clang libbpf-dev zlib1g-dev
+        run: sudo apt-get update && sudo apt-get install -y lintian desktop-file-utils libxml2-utils clang libbpf-dev libzstd-dev zlib1g-dev
       - name: Публикация
         run: dotnet publish src/Peepnet.App/Peepnet.App.csproj -c Release -r linux-x64 --self-contained true -o publish/linux-x64
       - name: Собрать пакет
