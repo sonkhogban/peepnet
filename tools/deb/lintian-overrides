@@ -4,3 +4,7 @@ peepnet: embedded-library libjpeg [usr/lib/peepnet/libSkiaSharp.so]
 peepnet: embedded-library libpng [usr/lib/peepnet/libSkiaSharp.so]
 # BPF-объект: архитектура eBPF, исполняется ядром, а не процессором
 peepnet: binary-from-other-architecture [usr/lib/peepnet/ebpf/connect.bpf.o]
+# Помощник eBPF собран статически: работает на Ubuntu 22.04, Debian 12
+# и других системах независимо от версии glibc
+peepnet: statically-linked-binary [usr/lib/peepnet/ebpf/peepnet-ebpf]
+peepnet: embedded-library zlib [usr/lib/peepnet/ebpf/peepnet-ebpf]
