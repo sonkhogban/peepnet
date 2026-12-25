@@ -1,6 +1,7 @@
 // Прототип фазы 1: событие connect() в момент системного вызова.
 // Трейспоинт syscalls/sys_enter_connect, события уходят в ring buffer.
 // Компиляция: clang -O2 -g -target bpf -D__TARGET_ARCH_x86 -c connect.bpf.c
+// Требует libbpf-dev 1.5+ (bpf_ringbuf_submit с двумя аргументами).
 #include <linux/bpf.h>
 #include <bpf/bpf_helpers.h>
 
@@ -54,7 +55,7 @@ int trace_connect(struct sys_enter_connect_ctx *ctx)
 
     if (ctx->uservalue == 0)
         return 0;
-    if (bpf_probe_read_user(&sa, sizeof(sa), (const void *)(uintptr_t)ctx->uservalue) != 0)
+    if (bpf_probe_read_user(&sa, sizeof(sa), (const void *)(__u64)ctx->uservalue) != 0)
         return 0;
     if (sa.family != AF_INET_ && sa.family != AF_INET6_)
         return 0;
@@ -73,6 +74,6 @@ int trace_connect(struct sys_enter_connect_ctx *ctx)
     else
         __builtin_memcpy(ev.addr_v6, sa.addr_v6, 16);
 
-    bpf_ringbuf_submit(&events, &ev, 0);
+    bpf_ringbuf_submit(&events, &ev);
     return 0;
 }
