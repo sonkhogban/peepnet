@@ -720,7 +720,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         var size = await Task.Run(() => SumPeepnetFilesSize(directory));
         DebugLog.Info($"папка: журналы и дампы занимают {FileSize.Text(size)}");
         var warning = FolderSizeWarning(size);
-        if (warning is null)
+        if (warning is null || _disposed)
         {
             return;
         }
@@ -1235,7 +1235,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             var host = task.IsFaulted ? null : task.Result;
             LogPtrAnswer(address, host);
-            if (host is null)
+            if (host is null || _disposed)
             {
                 return;
             }
