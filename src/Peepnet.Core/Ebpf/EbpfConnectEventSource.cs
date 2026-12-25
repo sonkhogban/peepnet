@@ -143,8 +143,10 @@ public sealed class EbpfConnectEventSource : IEbpfConnectSource, IDisposable
             {
                 return;
             }
+            var code = _process?.ExitCode.ToString() ?? "?";
             IsReady = false;
-            LastFailure = "помощник eBPF завершился: код " + (_process?.ExitCode.ToString() ?? "?");
+            LastFailure = "помощник eBPF завершился: код " + code;
+            _diagnostic?.Invoke("завершён: код " + code + " — подписка остановлена, работает только опрос");
             _process = null;
         }
     }

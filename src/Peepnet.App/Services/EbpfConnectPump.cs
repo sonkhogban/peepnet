@@ -129,10 +129,22 @@ public sealed class EbpfConnectPump : IDisposable
             if (DateTime.UtcNow - _lastStatsAt >= StatsInterval)
             {
                 _lastStatsAt = DateTime.UtcNow;
-                DebugLog.Info($"ebpf: событий {TotalEvents}, с сокетом {TotalMatched}, эфемерных {TotalEphemeral}");
+                DebugLog.Info($"ebpf: событий {TotalEvents}, с сокетом {TotalMatched}, эфемерных {TotalEphemeral}, {DescribeSourceState()}");
             }
             Thread.Sleep(ScanInterval);
         }
+    }
+
+    /// <summary>Честное состояние помощника: ready или причина, почему нет.</summary>
+    private string DescribeSourceState()
+    {
+        if (_source is EbpfConnectEventSource source)
+        {
+            return source.IsReady
+                ? "помощник: ready"
+                : "помощник: не готов" + (source.LastFailure is null ? string.Empty : " (" + source.LastFailure + ")");
+        }
+        return "помощник: ?" ;
     }
 
     /// <summary>Один цикл: забрать события, сопоставить с сокетами, добавить записи.</summary>

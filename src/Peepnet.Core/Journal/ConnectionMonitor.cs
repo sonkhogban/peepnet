@@ -20,6 +20,7 @@ public sealed class ConnectionMonitor : IDisposable
     private readonly TimeSpan _ptrTimeout;
     private readonly CancellationTokenSource _shutdown = new();
     private readonly object _queueLock = new();
+    private readonly Action<string>? _diagnostic;
     private Task _pending = Task.CompletedTask;
 
     public ConnectionMonitor(
@@ -35,7 +36,8 @@ public sealed class ConnectionMonitor : IDisposable
         TimeSpan? ptrTimeout = null,
         Func<IReadOnlyList<ConnectionRecord>>? containerScanner = null,
         Func<IReadOnlyList<ConnectionRecord>>? eventRecords = null,
-        Func<ConnectionRecord, bool>? recordFilter = null)
+        Func<ConnectionRecord, bool>? recordFilter = null,
+        Action<string>? diagnostic = null)
     {
         _scanner = new ConnectionScanner(fileSystem, procRoot);
         _containerScanner = containerScanner;
@@ -54,6 +56,7 @@ public sealed class ConnectionMonitor : IDisposable
         _ptrLookup = ptrLookup;
         _ptrTimeout = ptrTimeout ?? DefaultPtrTimeout;
         _recordFilter = recordFilter;
+        _diagnostic = diagnostic;
     }
 
     public string JournalPath => _journal.FilePath;
@@ -62,24 +65,53 @@ public sealed class ConnectionMonitor : IDisposable
 
     public IReadOnlyList<ConnectionEvent> Poll()
     {
-        var records = _scanner.Scan();
+        var scannerRecords = _scanner.Scan();
+        var records = scannerRecords;
+        var containerCount = 0;
         if (_containerScanner is not null)
         {
-            records = records.Concat(_containerScanner()).ToList();
+            var containerRecords = _containerScanner();
+            containerCount = containerRecords.Count;
+            records = records.Concat(containerRecords).ToList();
         }
+        var eventCount = 0;
         if (_eventRecords is not null)
         {
             var eventRecords = _eventRecords();
-            if (eventRecords.Count > 0)
+            eventCount = eventRecords.Count;
+            if (eventCount > 0)
             {
                 records = records.Concat(eventRecords).ToList();
             }
         }
+        var hiddenCount = 0;
+        List<ConnectionRecord>? hiddenSamples = null;
         if (_recordFilter is not null)
         {
-            records = records.Where(record => _recordFilter(record)).ToList();
+            var passed = new List<ConnectionRecord>();
+            foreach (var record in records)
+            {
+                if (_recordFilter(record))
+                {
+                    hiddenCount++;
+                    if (hiddenSamples is null)
+                    {
+                        hiddenSamples = new List<ConnectionRecord>();
+                    }
+                    if (hiddenSamples.Count < 3)
+                    {
+                        hiddenSamples.Add(record);
+                    }
+                }
+                else
+                {
+                    passed.Add(record);
+                }
+            }
+            records = passed;
         }
         var events = _tracker.Track(records);
+        ReportDiagnostics(scannerRecords.Count, containerCount, eventCount, hiddenCount, hiddenSamples, events);
         var now = _clock();
         foreach (var journalEvent in events)
         {
@@ -89,6 +121,78 @@ public sealed class ConnectionMonitor : IDisposable
             }
         }
         return events;
+    }
+
+    private int _diagPolls;
+    private int _diagScanner;
+    private int _diagContainer;
+    private int _diagEvents;
+    private int _diagPassed;
+    private int _diagHidden;
+    private int _diagAppeared;
+    private int _diagDisappeared;
+    private List<ConnectionRecord>? _diagSamples;
+
+    /// <summary>Временная диагностика: раз в 100 опросов — откуда записи и куда они деваются.</summary>
+    private void ReportDiagnostics(
+        int scannerCount,
+        int containerCount,
+        int eventCount,
+        int hiddenCount,
+        List<ConnectionRecord>? hiddenSamples,
+        IReadOnlyList<ConnectionEvent> events)
+    {
+        if (_diagnostic is null)
+        {
+            return;
+        }
+        _diagPolls++;
+        _diagScanner += scannerCount;
+        _diagContainer += containerCount;
+        _diagEvents += eventCount;
+        _diagPassed += scannerCount + containerCount + eventCount - hiddenCount;
+        _diagHidden += hiddenCount;
+        foreach (var trackerEvent in events)
+        {
+            if (trackerEvent.Change == ConnectionChange.Appeared)
+            {
+                _diagAppeared++;
+            }
+            else
+            {
+                _diagDisappeared++;
+            }
+        }
+        if (_diagSamples is null && hiddenSamples is not null)
+        {
+            _diagSamples = hiddenSamples;
+        }
+        if (_diagPolls % 100 != 0)
+        {
+            return;
+        }
+        var text = $"опрос: за 10 с: опросов {_diagPolls}, сканер {_diagScanner}, контейнеры {_diagContainer}, события {_diagEvents}"
+            + $"; после фильтра {_diagPassed}, скрыто {_diagHidden}"
+            + $"; трекер: новых {_diagAppeared}, закрытых {_diagDisappeared}";
+        if (_diagSamples is { } samples)
+        {
+            text += "; примеры скрытых: " + string.Join("; ", samples.Select(DescribeSample));
+        }
+        _diagnostic(text);
+        _diagPolls = 0;
+        _diagScanner = 0;
+        _diagContainer = 0;
+        _diagEvents = 0;
+        _diagPassed = 0;
+        _diagHidden = 0;
+        _diagAppeared = 0;
+        _diagDisappeared = 0;
+        _diagSamples = null;
+    }
+
+    private static string DescribeSample(ConnectionRecord record)
+    {
+        return record.ProcessName + " (pid=" + record.Pid + ") " + record.RemoteAddress + ":" + record.RemotePort;
     }
 
     public Task FlushAsync()

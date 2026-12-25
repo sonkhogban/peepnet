@@ -226,7 +226,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
         else
         {
-            DebugLog.Info("ebpf: подписка работает");
+            DebugLog.Info("ebpf: помощник запущен, готовность видна в счётчиках раз в 30 с");
         }
         DebugLog.Info($"запуск: peepnet {PeepnetInfo.Version}, root={Posix.IsRunningAsRoot()}, язык={Localizer.Language}");
         RebuildInterfaceMenu();
@@ -252,7 +252,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             ptrLookup: _domainCache.Resolve,
             containerScanner: _containerScan.Tick,
             eventRecords: CollectEventRecords,
-            recordFilter: ShouldHideRecord);
+            recordFilter: ShouldHideRecord,
+            diagnostic: line => DebugLog.Info(line));
         DebugLog.Info($"папка сеанса: {directory}, журнал: {_monitor.JournalPath}");
         OnPropertyChanged(nameof(JournalLabel));
         OnPropertyChanged(nameof(IsSessionStarted));

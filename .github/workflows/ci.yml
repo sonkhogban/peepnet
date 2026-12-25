@@ -26,9 +26,9 @@ jobs:
       - name: Проверка eBPF connect (sudo)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq clang libbpf-dev libzstd-dev
+          sudo apt-get install -y -qq clang libbpf-dev libzstd-dev zlib1g-dev
           clang -O2 -g -target bpf -D__TARGET_ARCH_x86 -I/usr/include/x86_64-linux-gnu -c tools/ebpf/connect.bpf.c -o connect.bpf.o
-          clang -O2 -g tools/ebpf/peepnet-ebpf.c -o peepnet-ebpf /usr/lib/x86_64-linux-gnu/libbpf.a /usr/lib/x86_64-linux-gnu/libelf.a /usr/lib/x86_64-linux-gnu/libzstd.a -lz
+          clang -O2 -g -static tools/ebpf/peepnet-ebpf.c -o peepnet-ebpf /usr/lib/x86_64-linux-gnu/libbpf.a /usr/lib/x86_64-linux-gnu/libelf.a /usr/lib/x86_64-linux-gnu/libzstd.a -lz
           python3 -m http.server 8099 --bind 127.0.0.1 >/dev/null 2>&1 &
           SERVER=$!
           sleep 1
