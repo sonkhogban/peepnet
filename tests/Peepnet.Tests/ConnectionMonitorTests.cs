@@ -52,7 +52,7 @@ public sealed class ConnectionMonitorTests : IDisposable
         Assert.Equal(ConnectionChange.Appeared, appeared.Change);
         var lines = ReadJournal(monitor.JournalPath);
         Assert.Equal(2, lines.Length);
-        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,,,,", lines[1]);
+        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,,,,,", lines[1]);
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public sealed class ConnectionMonitorTests : IDisposable
         Assert.Equal("curl", appeared.Connection.ProcessName);
         var lines = ReadJournal(monitor.JournalPath);
         Assert.Equal(2, lines.Length);
-        Assert.Equal("curl,1234,2026-12-10 14:01:00,TCP,1.2.3.4,,,,", lines[1]);
+        Assert.Equal("curl,1234,2026-12-10 14:01:00,TCP,1.2.3.4,,,,,", lines[1]);
     }
 
     [Fact]
@@ -235,7 +235,7 @@ public sealed class ConnectionMonitorTests : IDisposable
         monitor.Poll();
 
         var lines = ReadJournal(monitor.JournalPath);
-        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,example.org,DNS,,", lines[1]);
+        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,example.org,DNS,,,", lines[1]);
     }
 
     [Fact]
@@ -254,7 +254,7 @@ public sealed class ConnectionMonitorTests : IDisposable
         monitor.Poll();
 
         var lines = ReadJournal(monitor.JournalPath);
-        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,example.org,SNI,,", lines[1]);
+        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,example.org,SNI,,,", lines[1]);
     }
 
     [Fact]
@@ -274,7 +274,7 @@ public sealed class ConnectionMonitorTests : IDisposable
         await monitor.FlushAsync();
 
         var lines = ReadJournal(monitor.JournalPath);
-        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,host.example.net,PTR,,", lines[1]);
+        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,host.example.net,PTR,,,", lines[1]);
     }
 
     [Fact]
@@ -294,7 +294,7 @@ public sealed class ConnectionMonitorTests : IDisposable
         await monitor.FlushAsync();
 
         var lines = ReadJournal(monitor.JournalPath);
-        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,,,Россия,Google LLC", lines[1]);
+        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,,,Россия,Google LLC,", lines[1]);
     }
 
     [Fact]
@@ -314,7 +314,7 @@ public sealed class ConnectionMonitorTests : IDisposable
         await monitor.FlushAsync();
 
         var lines = ReadJournal(monitor.JournalPath);
-        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,,,,", lines[1]);
+        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,,,,,", lines[1]);
         Assert.Null(monitor.JournalError);
     }
 
@@ -336,7 +336,7 @@ public sealed class ConnectionMonitorTests : IDisposable
         await monitor.FlushAsync();
 
         var lines = ReadJournal(monitor.JournalPath);
-        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,example.org,DNS,,", lines[1]);
+        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,example.org,DNS,,,", lines[1]);
     }
 
     [Fact]
@@ -358,7 +358,7 @@ public sealed class ConnectionMonitorTests : IDisposable
         await monitor.FlushAsync();
 
         var lines = ReadJournal(monitor.JournalPath);
-        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,,,,", lines[1]);
+        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,,,,,", lines[1]);
     }
 
     [Fact]
@@ -378,7 +378,7 @@ public sealed class ConnectionMonitorTests : IDisposable
         await monitor.FlushAsync();
 
         var lines = ReadJournal(monitor.JournalPath);
-        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,,,,", lines[1]);
+        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,,,,,", lines[1]);
         Assert.Null(monitor.JournalError);
     }
 
@@ -442,7 +442,7 @@ public sealed class ConnectionMonitorTests : IDisposable
 
         var lines = ReadJournal(path);
         Assert.Equal(2, lines.Length);
-        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,,,,", lines[1]);
+        Assert.Equal("firefox,1234,2026-12-10 14:01:00,TCP,1.2.3.4,,,,,", lines[1]);
     }
 
     [Fact]
@@ -479,6 +479,112 @@ public sealed class ConnectionMonitorTests : IDisposable
             flowKey);
 
     [Fact]
+    public void Poll_InnerProcessRecord_JournaledOnceNotTracked()
+    {
+        var fileSystem = BuildFirefoxProc();
+        using var monitor = new ConnectionMonitor(
+            fileSystem,
+            "/proc",
+            _directory,
+            SessionStarted,
+            () => Now,
+            eventRecords: () => new List<ConnectionRecord>
+            {
+                new(
+                    15214, "wget", "/usr/bin/wget", ConnectionType.Tcp,
+                    IPAddress.Parse("192.168.100.5"), 40000, IPAddress.Parse("8.6.112.5"), 443,
+                    TcpState.Established, 777)
+                {
+                    ProcessName = "Docker: dnstest",
+                    Pid = 0,
+                    ProcessPath = string.Empty,
+                    InnerProcess = "15214: wget"
+                }
+            });
+
+        monitor.Poll();
+        Assert.Empty(monitor.Poll());
+
+        var lines = ReadJournal(monitor.JournalPath);
+        Assert.Equal(2, lines.Length);
+        Assert.Contains("Docker: dnstest", lines[1]);
+        Assert.Contains("15214: wget", lines[1]);
+    }
+
+    [Fact]
+    public void Poll_EphemeralDuplicateOfSeenConnection_Dropped()
+    {
+        var fileSystem = BuildFirefoxProc();
+        fileSystem.AddFile("/proc/net/tcp", Line("0100007F:C350", "04030201:01BB", "01", "999"));
+        var pending = new List<ConnectionRecord>();
+        using var monitor = new ConnectionMonitor(
+            fileSystem,
+            "/proc",
+            _directory,
+            SessionStarted,
+            clock: () => Now,
+            eventRecords: () => pending.ToList());
+        monitor.Poll();
+
+        pending.Add(new ConnectionRecord(
+            1234, "wget", string.Empty, ConnectionType.Tcp,
+            IPAddress.Any, 0, IPAddress.Parse("1.2.3.4"), 443,
+            TcpState.SynSent, 0, "ebpf:1"));
+        var events = monitor.Poll();
+
+        Assert.Empty(events);
+        Assert.Equal(2, ReadJournal(monitor.JournalPath).Length);
+    }
+
+    [Fact]
+    public void Poll_EphemeralDuplicate_MappedAddressMatches()
+    {
+        var fileSystem = BuildFirefoxProc();
+        fileSystem.AddFile("/proc/net/tcp", Line("0100007F:C350", "05060708:01BB", "01", "999"));
+        var pending = new List<ConnectionRecord>();
+        using var monitor = new ConnectionMonitor(
+            fileSystem,
+            "/proc",
+            _directory,
+            SessionStarted,
+            clock: () => Now,
+            eventRecords: () => pending.ToList());
+        monitor.Poll();
+
+        pending.Add(new ConnectionRecord(
+            1234, "wget", string.Empty, ConnectionType.Tcp,
+            IPAddress.Any, 0, IPAddress.Parse("::ffff:8.7.6.5"), 443,
+            TcpState.SynSent, 0, "ebpf:1"));
+        var events = monitor.Poll();
+
+        Assert.Empty(events);
+    }
+
+    [Fact]
+    public void Poll_EphemeralWithoutSeenConnection_Kept()
+    {
+        var pending = new List<ConnectionRecord>
+        {
+            new(
+                4321, "curl", string.Empty, ConnectionType.Tcp,
+                IPAddress.Any, 0, IPAddress.Parse("5.6.7.8"), 80,
+                TcpState.SynSent, 0, "ebpf:1")
+        };
+        using var monitor = new ConnectionMonitor(
+            BuildFirefoxProc(),
+            "/proc",
+            _directory,
+            SessionStarted,
+            clock: () => Now,
+            eventRecords: () => pending.ToList());
+
+        var events = monitor.Poll();
+
+        var appeared = Assert.Single(events);
+        Assert.Equal("5.6.7.8", appeared.Connection.RemoteAddress.ToString());
+    }
+
+    [Fact]
     public void Poll_ContainerFlow_WrittenToJournal()
     {
         var fileSystem = new FakeProcFileSystem();
@@ -497,7 +603,7 @@ public sealed class ConnectionMonitorTests : IDisposable
         Assert.Equal("Docker: web", appeared.Connection.ProcessName);
         var lines = ReadJournal(monitor.JournalPath);
         Assert.Equal(2, lines.Length);
-        Assert.Equal("Docker: web,,2026-12-10 14:01:00,TCP,1.2.3.4,,,,", lines[1]);
+        Assert.Equal("Docker: web,,2026-12-10 14:01:00,TCP,1.2.3.4,,,,,", lines[1]);
     }
 
     [Fact]

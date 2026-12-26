@@ -83,6 +83,12 @@ public class LocalDnsFilterTests
     }
 
     [Fact]
+    public void IsOwnDns_OwnPid_NonLoopbackResolver_True()
+    {
+        Assert.True(LocalDnsFilter.IsOwnDns(Udp(Environment.ProcessId, "192.168.100.1", 53), Environment.ProcessId));
+    }
+
+    [Fact]
     public void IsOwnDns_OtherPid_False()
     {
         Assert.False(LocalDnsFilter.IsOwnDns(Udp(999, "127.0.0.53", 53), Environment.ProcessId));

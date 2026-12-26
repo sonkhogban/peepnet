@@ -92,6 +92,36 @@ public sealed class EbpfConnectPumpTests : IDisposable
     }
 
     [Fact]
+    public void ProcessBatch_WaitedTooLong_NameFromProcComm()
+    {
+        BuildFirefoxProc();
+        _proc.AddFile("/proc/net/tcp");
+        _pump.MatchTimeout = TimeSpan.Zero;
+        _source.Enqueue(Connect(1234, "5.6.7.8", 80, ".NET TP Worker"));
+
+        _pump.ProcessBatch();
+        var records = _pump.ConsumePending();
+
+        var record = Assert.Single(records);
+        Assert.Equal("firefox", record.ProcessName);
+    }
+
+    [Fact]
+    public void ProcessBatch_WaitedTooLong_ProcGone_NameFromEvent()
+    {
+        _proc.AddDirectory("/proc", "1234");
+        _proc.AddFile("/proc/net/tcp");
+        _pump.MatchTimeout = TimeSpan.Zero;
+        _source.Enqueue(Connect(1234, "5.6.7.8", 80, "wget"));
+
+        _pump.ProcessBatch();
+        var records = _pump.ConsumePending();
+
+        var record = Assert.Single(records);
+        Assert.Equal("wget", record.ProcessName);
+    }
+
+    [Fact]
     public void ProcessBatch_LateSocket_MatchedAfterWait()
     {
         BuildFirefoxProc();

@@ -14,9 +14,11 @@ public static class LocalDnsFilter
         return record.RemotePort == 53 && IPAddress.IsLoopback(record.RemoteAddress);
     }
 
-    /// <summary>DNS-запрос самой программы: таблица и журнал его не показывают.</summary>
+    /// <summary>DNS-запрос самой программы: таблица и журнал его не показывают.
+    /// Резолвер может быть каким угодно (заглушка, DNS на второй сети) —
+    /// программа сама ходит на порт 53 только за DNS.</summary>
     public static bool IsOwnDns(ConnectionRecord record, int ownPid)
     {
-        return record.Pid == ownPid && IsLocalDns(record);
+        return record.Pid == ownPid && record.RemotePort == 53;
     }
 }

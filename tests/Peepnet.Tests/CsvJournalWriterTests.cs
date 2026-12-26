@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Text;
 using Peepnet.Core;
 using Xunit;
@@ -53,7 +53,7 @@ public sealed class CsvJournalWriterTests : IDisposable
         Assert.Equal(0xBB, bytes[1]);
         Assert.Equal(0xBF, bytes[2]);
         var text = Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
-        Assert.Equal("Имя процесса,PID,Дата и время,Тип,IP-адрес,Домен,Источник домена,Страна,Организация\r\n", text);
+        Assert.Equal("Имя процесса,PID,Дата и время,Тип,IP-адрес,Домен,Источник домена,Страна,Организация,Процесс в контейнере\r\n", text);
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public sealed class CsvJournalWriterTests : IDisposable
         }
         var line = ReadAllLines()[1];
 
-        Assert.Equal("firefox,1234,2026-12-10 14:06:10,TCP,1.2.3.4,example.org,DNS,,", line);
+        Assert.Equal("firefox,1234,2026-12-10 14:06:10,TCP,1.2.3.4,example.org,DNS,,,", line);
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed class CsvJournalWriterTests : IDisposable
         }
         var line = ReadAllLines()[1];
 
-        Assert.Equal("firefox,1234,2026-12-10 14:06:10,TCP,1.2.3.4,host.example.net,PTR,,", line);
+        Assert.Equal("firefox,1234,2026-12-10 14:06:10,TCP,1.2.3.4,host.example.net,PTR,,,", line);
     }
 
     [Fact]
@@ -95,7 +95,7 @@ public sealed class CsvJournalWriterTests : IDisposable
         }
         var line = ReadAllLines()[1];
 
-        Assert.Equal("firefox,1234,2026-12-10 14:06:10,TCP,1.2.3.4,example.org,DNS,Россия,Google LLC", line);
+        Assert.Equal("firefox,1234,2026-12-10 14:06:10,TCP,1.2.3.4,example.org,DNS,Россия,Google LLC,", line);
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public sealed class CsvJournalWriterTests : IDisposable
         }
         var line = ReadAllLines()[1];
 
-        Assert.Equal("firefox,1234,2026-12-10 14:06:10,TCP,1.2.3.4,,,Australia,\"Cloudflare, Inc.\"", line);
+        Assert.Equal("firefox,1234,2026-12-10 14:06:10,TCP,1.2.3.4,,,Australia,\"Cloudflare, Inc.\",", line);
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public sealed class CsvJournalWriterTests : IDisposable
         }
         var line = ReadAllLines()[1];
 
-        Assert.Equal("firefox,1234,2026-12-10 14:06:10,UDP,8.8.8.8,,,,", line);
+        Assert.Equal("firefox,1234,2026-12-10 14:06:10,UDP,8.8.8.8,,,,,", line);
     }
 
     [Fact]
@@ -137,7 +137,7 @@ public sealed class CsvJournalWriterTests : IDisposable
         }
         var line = ReadAllLines()[1];
 
-        Assert.Equal("firefox,1234,2026-12-10 14:06:10,TCP,1.2.3.4,,,,", line);
+        Assert.Equal("firefox,1234,2026-12-10 14:06:10,TCP,1.2.3.4,,,,,", line);
     }
 
     [Fact]
@@ -149,7 +149,7 @@ public sealed class CsvJournalWriterTests : IDisposable
         }
         var line = ReadAllLines()[1];
 
-        Assert.Equal("firefox,1234,2026-12-10 14:06:10,ICMP,8.8.8.8,,,,", line);
+        Assert.Equal("firefox,1234,2026-12-10 14:06:10,ICMP,8.8.8.8,,,,,", line);
     }
 
     [Fact]
@@ -161,7 +161,7 @@ public sealed class CsvJournalWriterTests : IDisposable
         }
         var line = ReadAllLines()[1];
 
-        Assert.Equal("\"my,app \"\"beta\"\"\",1234,2026-12-10 14:06:10,TCP,1.2.3.4,,,,", line);
+        Assert.Equal("\"my,app \"\"beta\"\"\",1234,2026-12-10 14:06:10,TCP,1.2.3.4,,,,,", line);
     }
 
     [Fact]
@@ -185,7 +185,26 @@ public sealed class CsvJournalWriterTests : IDisposable
         }
         var line = ReadAllLines()[1];
 
-        Assert.Equal("Docker: web,,2026-12-10 14:06:10,TCP,1.2.3.4,,,,", line);
+        Assert.Equal("Docker: web,,2026-12-10 14:06:10,TCP,1.2.3.4,,,,,", line);
+    }
+
+    [Fact]
+    public void Write_InnerProcess_LastColumn()
+    {
+        using (var journal = new CsvJournalWriter(_directory, new DateTime(2026, 12, 10, 14, 5, 3)))
+        {
+            var record = Record(processName: "wget") with
+            {
+                ProcessName = "Docker: dnstest",
+                Pid = 0,
+                ProcessPath = string.Empty,
+                InnerProcess = "15214: wget"
+            };
+            journal.Write(record, new DateTime(2026, 12, 10, 14, 6, 10), "example.com", DomainSource.Dns);
+        }
+        var line = ReadAllLines()[1];
+
+        Assert.Equal("Docker: dnstest,,2026-12-10 14:06:10,TCP,1.2.3.4,example.com,DNS,,,15214: wget", line);
     }
 
     [Fact]
@@ -212,7 +231,7 @@ public sealed class CsvJournalWriterTests : IDisposable
 
             using var reader = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             using var textReader = new StreamReader(reader);
-            Assert.Equal("Имя процесса,PID,Дата и время,Тип,IP-адрес,Домен,Источник домена,Страна,Организация", textReader.ReadLine());
+            Assert.Equal("Имя процесса,PID,Дата и время,Тип,IP-адрес,Домен,Источник домена,Страна,Организация,Процесс в контейнере", textReader.ReadLine());
             Assert.StartsWith("firefox,", textReader.ReadLine());
         }
     }
@@ -233,7 +252,7 @@ public sealed class CsvJournalWriterTests : IDisposable
         var lines = ReadAllLines();
 
         Assert.Equal(3, lines.Length);
-        Assert.Single(lines, line => line == "Имя процесса,PID,Дата и время,Тип,IP-адрес,Домен,Источник домена,Страна,Организация");
+        Assert.Single(lines, line => line == "Имя процесса,PID,Дата и время,Тип,IP-адрес,Домен,Источник домена,Страна,Организация,Процесс в контейнере");
     }
 
     [Fact]

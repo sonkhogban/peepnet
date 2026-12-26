@@ -90,6 +90,32 @@ public sealed class DockerContainerNamesTests
         Assert.False(docker.IsAvailable);
     }
 
+    [Fact]
+    public async Task ReadContainersAsync_ReturnsAddressAndIdMaps()
+    {
+        using var docker = new DockerContainerNames(Http(Json));
+
+        var (byAddress, byId) = await docker.ReadContainersAsync();
+
+        Assert.Equal(3, byAddress.Count);
+        Assert.Equal("web", byAddress[IPAddress.Parse("172.17.0.2")]);
+        Assert.Equal(2, byId.Count);
+        Assert.Equal("web", byId["abcdef1234567890abcdef1234567890abcdef1234567890"]);
+        Assert.Equal("mail", byId["1234567890abcdef1234567890abcdef1234567890abcdef12"]);
+    }
+
+    [Fact]
+    public async Task ReadContainersAsync_WithoutDocker_EmptyMaps()
+    {
+        var missingSocket = Path.Combine(Path.GetTempPath(), "peepnet-tests-no-docker.sock");
+        using var docker = new DockerContainerNames(socketPath: missingSocket);
+
+        var (byAddress, byId) = await docker.ReadContainersAsync();
+
+        Assert.Empty(byAddress);
+        Assert.Empty(byId);
+    }
+
     private sealed class FakeHandler : HttpMessageHandler
     {
         private readonly string _response;

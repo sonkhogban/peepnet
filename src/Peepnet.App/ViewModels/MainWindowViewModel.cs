@@ -15,6 +15,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 {
     private static readonly TimeSpan ClosedRowLifetime = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan DnsCacheLifetime = TimeSpan.FromDays(14);
+    private static readonly TimeSpan InnerProcessLifetime = TimeSpan.FromSeconds(10);
     internal const long LowSpaceThresholdBytes = 5L * 1024 * 1024 * 1024;
     internal const long LargeFolderThresholdBytes = 20L * 1024 * 1024 * 1024;
     internal const int MaxNotifications = 100;
@@ -27,6 +28,22 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly GeoIpUpdater _geoIpUpdater = new();
     private readonly PcapRecorder _recorder = new();
     private readonly ContainerFlowSource _containerFlowSource = new(new RealProcFileSystem(), netlink: new ConntrackNetlinkReader());
+    private ContainerCgroups _containerCgroups = new(new RealProcFileSystem());
+    private readonly object _innerGate = new();
+    private readonly Dictionary<string, List<ContainerInnerHit>> _innerProcesses = new();
+    private IReadOnlyDictionary<string, string> _dockerIdNames = new Dictionary<string, string>();
+
+    /// <summary>Для тестов: подменить источник cgroup.</summary>
+    internal ContainerCgroups ContainerCgroups
+    {
+        set => _containerCgroups = value;
+    }
+
+    /// <summary>Для тестов: подменить карту «ID → имя».</summary>
+    internal IReadOnlyDictionary<string, string> DockerIdNames
+    {
+        set => _dockerIdNames = value;
+    }
     private readonly ContainerScanThrottle _containerScan;
     private readonly ConntrackFlowPump _flowPump;
     private readonly EbpfConnectPump _ebpfPump;
@@ -253,7 +270,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             containerScanner: _containerScan.Tick,
             eventRecords: CollectEventRecords,
             recordFilter: ShouldHideRecord,
-            diagnostic: line => DebugLog.Info(line));
+            diagnostic: line => DebugLog.Info(line),
+            recordTransform: TransformRecord);
         DebugLog.Info($"папка сеанса: {directory}, журнал: {_monitor.JournalPath}");
         OnPropertyChanged(nameof(JournalLabel));
         OnPropertyChanged(nameof(IsSessionStarted));
@@ -351,7 +369,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     public void OpenDetails(ConnectionRowViewModel row)
     {
         DetailsRow = row;
-        HasDetails = true;
+        row.SetContainerInnerProcesses(GetContainerInnerProcesses(row));
     }
 
     internal void SelectGroup(ProcessGroupViewModel group)
@@ -1049,14 +1067,105 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         UpdateStatus();
     }
 
-    /// <summary>Свои DNS-запросы скрыты всегда; прочие локальные — по настройке.</summary>
-    private bool ShouldHideRecord(ConnectionRecord record)
+    /// <summary>Свои DNS-запросы скрыты всегда; прочие локальные — по настройке.
+    /// Строки системного резолвера (systemd-resolve) — служебный трафик
+    /// пересылки чужих запросов, не несут информации и убираются всегда.</summary>
+    internal bool ShouldHideRecord(ConnectionRecord record)
     {
+        if (record.ProcessName == "systemd-resolve")
+        {
+            return true;
+        }
         if (LocalDnsFilter.IsOwnDns(record, _ownPid))
         {
             return true;
         }
         return LocalDnsSetting.Current && LocalDnsFilter.IsLocalDns(record);
+    }
+
+    /// <summary>Процесс контейнера Docker: строка сворачивается в группу
+    /// контейнера, конкретика «PID: имя» уходит в журнал и панель сведений.
+    /// Контейнер виден по cgroup процесса, имя — через Docker API,
+    /// без имени — короткий идентификатор.</summary>
+    internal ConnectionRecord TransformRecord(ConnectionRecord record)
+    {
+        if (record.Pid <= 0 || record.InnerProcess is not null)
+        {
+            return record;
+        }
+        var id = _containerCgroups.GetContainerId(record.Pid);
+        if (id is null)
+        {
+            return record;
+        }
+        var label = _dockerIdNames.TryGetValue(id, out var name)
+            ? "Docker: " + name
+            : "Docker: " + id[..12];
+        var inner = record.Pid + ": " + record.ProcessName;
+        RememberInnerProcess(label, record, inner);
+        return record with
+        {
+            ProcessName = label,
+            Pid = 0,
+            ProcessPath = string.Empty,
+            InnerProcess = inner
+        };
+    }
+
+    private void RememberInnerProcess(string label, ConnectionRecord record, string inner)
+    {
+        var remote = NormalizeAddress(record.RemoteAddress);
+        lock (_innerGate)
+        {
+            var now = DateTime.Now;
+            if (!_innerProcesses.TryGetValue(label, out var hits))
+            {
+                hits = new List<ContainerInnerHit>();
+                _innerProcesses[label] = hits;
+            }
+            hits.RemoveAll(hit => hit.Matches(record.Type, remote, record.RemotePort, inner) || now - hit.At >= InnerProcessLifetime);
+            hits.Add(new ContainerInnerHit(inner, record.Type, remote, record.RemotePort, now));
+        }
+    }
+
+    private IReadOnlyList<string> GetContainerInnerProcesses(ConnectionRowViewModel row)
+    {
+        var result = new List<string>();
+        if (!row.ProcessName.StartsWith("Docker: ", StringComparison.Ordinal))
+        {
+            return result;
+        }
+        var remote = NormalizeAddress(row.Record.RemoteAddress);
+        lock (_innerGate)
+        {
+            var now = DateTime.Now;
+            foreach (var hit in _innerProcesses.GetValueOrDefault(row.ProcessName) ?? Enumerable.Empty<ContainerInnerHit>())
+            {
+                if (now - hit.At < InnerProcessLifetime
+                    && hit.Matches(row.Record.Type, remote, row.Record.RemotePort, null)
+                    && !result.Contains(hit.Process))
+                {
+                    result.Add(hit.Process);
+                }
+            }
+        }
+        return result;
+    }
+
+    private static string NormalizeAddress(IPAddress address)
+    {
+        return AddressNormalize.WithoutMapping(address).ToString();
+    }
+
+    private sealed record ContainerInnerHit(string Process, ConnectionType Type, string RemoteAddress, int Port, DateTime At)
+    {
+        public bool Matches(ConnectionType type, string remoteAddress, int port, string? process)
+        {
+            return Type == type
+                && RemoteAddress == remoteAddress
+                && Port == port
+                && (process is null || Process == process);
+        }
     }
 
     private int _interfaceDataTick;
@@ -1088,8 +1197,9 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             var previousNames = string.Join(";", _resolver.InterfaceNames());
             _resolver.Update(snapshot);
             _containerFlowSource.UpdateInterfaces(snapshot);
-            var containerNames = await _dockerNames.ReadNamesAsync();
-            _containerFlowSource.UpdateNames(containerNames);
+            var containers = await _dockerNames.ReadContainersAsync();
+            _containerFlowSource.UpdateNames(containers.ByAddress);
+            _dockerIdNames = containers.ById;
             await LogContainerStateAsync();
             var devices = await Task.Run(CaptureDevices.List);
             var states = await Task.Run(() => InterfaceStatesProvider?.Invoke() ?? InterfaceStateReader.ReadAll());

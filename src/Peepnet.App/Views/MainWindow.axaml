@@ -213,6 +213,10 @@
                                     <TextBlock Classes="detailLabel" Text="{Binding Text.DetailsDomain}"/>
                                     <TextBlock Grid.Column="1" Text="{Binding DetailsRow.DomainWithSourceText}" TextWrapping="Wrap"/>
                                 </Grid>
+                                <Grid ColumnDefinitions="150,*" IsVisible="{Binding DetailsRow.HasContainerInnerProcesses}">
+                                    <TextBlock Classes="detailLabel" Text="{Binding Text.DetailsContainerInner}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding DetailsRow.ContainerInnerProcessesText}" TextWrapping="Wrap"/>
+                                </Grid>
                                 <Grid ColumnDefinitions="150,*" IsVisible="{Binding DetailsRow.HasAlsoKnownAs}">
                                     <TextBlock Classes="detailLabel" Text="{Binding Text.DetailsAlsoKnown}"/>
                                     <TextBlock Grid.Column="1" Text="{Binding DetailsRow.AlsoKnownAsText}" TextWrapping="Wrap"/>

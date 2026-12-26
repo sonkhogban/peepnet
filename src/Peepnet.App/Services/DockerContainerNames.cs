@@ -60,12 +60,15 @@ public sealed class DockerContainerNames : IDisposable
 
     public bool IsAvailable => _http is not null;
 
-    /// <summary>Карта «адрес контейнера → имя». Docker недоступен — пустая карта.</summary>
-    public async Task<IReadOnlyDictionary<IPAddress, string>> ReadNamesAsync()
+    /// <summary>Карта «адрес контейнера → имя» и карта «полный ID → имя» одним запросом.</summary>
+    public async Task<(IReadOnlyDictionary<IPAddress, string> ByAddress, IReadOnlyDictionary<string, string> ById)>
+        ReadContainersAsync()
     {
+        var emptyAddress = new Dictionary<IPAddress, string>();
+        var emptyId = new Dictionary<string, string>();
         if (_http is null)
         {
-            return new Dictionary<IPAddress, string>();
+            return (emptyAddress, emptyId);
         }
         try
         {
@@ -76,27 +79,35 @@ public sealed class DockerContainerNames : IDisposable
                 .ConfigureAwait(false);
             if (containers is null)
             {
-                return new Dictionary<IPAddress, string>();
+                return (emptyAddress, emptyId);
             }
-            var names = new Dictionary<IPAddress, string>();
+            var byAddress = new Dictionary<IPAddress, string>();
+            var byId = new Dictionary<string, string>();
             foreach (var container in containers)
             {
                 var name = container.Names?.FirstOrDefault()?.TrimStart('/') ?? container.Id[..12];
+                byId[container.Id.ToLowerInvariant()] = name;
                 foreach (var network in container.NetworkSettings?.Networks?.Values ?? Enumerable.Empty<DockerNetwork>())
                 {
                     if (IPAddress.TryParse(network.IPAddress, out var address) && !address.Equals(IPAddress.IPv6Loopback))
                     {
-                        names[address] = name;
+                        byAddress[address] = name;
                     }
                 }
             }
-            return names;
+            return (byAddress, byId);
         }
         catch (Exception ex)
         {
             DebugLog.Info("контейнеры: Docker API не ответил: " + DebugLog.Describe(ex));
-            return new Dictionary<IPAddress, string>();
+            return (emptyAddress, emptyId);
         }
+    }
+
+    /// <summary>Карта «адрес контейнера → имя». Docker недоступен — пустая карта.</summary>
+    public async Task<IReadOnlyDictionary<IPAddress, string>> ReadNamesAsync()
+    {
+        return (await ReadContainersAsync().ConfigureAwait(false)).ByAddress;
     }
 
     public void Dispose()

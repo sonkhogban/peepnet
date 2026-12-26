@@ -15,6 +15,8 @@ public sealed record JournalEntry(
     public string Country { get; init; } = string.Empty;
 
     public string Organization { get; init; } = string.Empty;
+
+    public string ContainerProcess { get; init; } = string.Empty;
 }
 
 public sealed record JournalSummary(
@@ -152,7 +154,8 @@ public static class CsvJournalReader
         {
             DomainSource = fields.Length > 6 ? fields[6] : string.Empty,
             Country = fields.Length > 7 ? fields[7] : string.Empty,
-            Organization = fields.Length > 8 ? fields[8] : string.Empty
+            Organization = fields.Length > 8 ? fields[8] : string.Empty,
+            ContainerProcess = fields.Length > 9 ? fields[9] : string.Empty
         };
         return true;
     }

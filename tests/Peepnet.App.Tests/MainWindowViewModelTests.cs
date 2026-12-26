@@ -395,6 +395,151 @@ public sealed class MainWindowViewModelTests : IDisposable
             555);
     }
 
+    private const string ContainerId = "3f9a2c1b8e7d4c2a9b8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b";
+
+    private sealed class FakeProc : IProcFileSystem
+    {
+        private readonly Dictionary<string, string[]> _files = new();
+        private readonly Dictionary<string, string[]> _directories = new();
+
+        public void AddFile(string path, params string[] lines) => _files[path] = lines;
+
+        public void AddDirectory(string path, params string[] entryNames) => _directories[path] = entryNames;
+
+        public bool FileExists(string path) => _files.ContainsKey(path);
+
+        public bool DirectoryExists(string path) => _directories.ContainsKey(path);
+
+        public IEnumerable<string> ReadLines(string path) =>
+            _files.TryGetValue(path, out var lines) ? lines : Array.Empty<string>();
+
+        public string? ReadLink(string path) => null;
+
+        public IReadOnlyList<string> ListEntryNames(string path) =>
+            _directories.TryGetValue(path, out var names) ? names : Array.Empty<string>();
+    }
+
+    private MainWindowViewModel BuildVmWithContainerProcess()
+    {
+        var proc = new FakeProc();
+        proc.AddDirectory("/proc", "15214");
+        proc.AddFile("/proc/15214/cgroup", "0::/system.slice/docker-" + ContainerId + ".scope");
+        var viewModel = new MainWindowViewModel(new ConnectionInterfaceResolver())
+        {
+            ContainerCgroups = new ContainerCgroups(proc),
+            DockerIdNames = new Dictionary<string, string> { [ContainerId] = "dnstest" }
+        };
+        return viewModel;
+    }
+
+    private static ConnectionRecord WgetRecord() =>
+        new(
+            15214,
+            "wget",
+            "/usr/bin/wget",
+            ConnectionType.Tcp,
+            IPAddress.Parse("192.168.100.5"),
+            40000,
+            IPAddress.Parse("1.2.3.4"),
+            443,
+            TcpState.Established,
+            777);
+
+    [AvaloniaFact]
+    public void TransformRecord_ContainerProcess_CollapsedIntoDockerGroup()
+    {
+        using var viewModel = BuildVmWithContainerProcess();
+
+        var collapsed = viewModel.TransformRecord(WgetRecord());
+
+        Assert.Equal("Docker: dnstest", collapsed.ProcessName);
+        Assert.Equal(0, collapsed.Pid);
+        Assert.Equal(string.Empty, collapsed.ProcessPath);
+        Assert.Equal("15214: wget", collapsed.InnerProcess);
+    }
+
+    [AvaloniaFact]
+    public void TransformRecord_UnknownContainerName_UsesShortId()
+    {
+        var proc = new FakeProc();
+        proc.AddDirectory("/proc", "15214");
+        proc.AddFile("/proc/15214/cgroup", "0::/system.slice/docker-" + ContainerId + ".scope");
+        using var viewModel = new MainWindowViewModel(new ConnectionInterfaceResolver())
+        {
+            ContainerCgroups = new ContainerCgroups(proc)
+        };
+
+        var collapsed = viewModel.TransformRecord(WgetRecord());
+
+        Assert.Equal("Docker: " + ContainerId[..12], collapsed.ProcessName);
+        Assert.Equal("15214: wget", collapsed.InnerProcess);
+    }
+
+    [AvaloniaFact]
+    public void TransformRecord_HostProcess_Unchanged()
+    {
+        using var viewModel = BuildVmWithContainerProcess();
+        var firefox = Record("firefox", 42, "10.0.2.15", "93.184.216.34", 443);
+
+        var transformed = viewModel.TransformRecord(firefox);
+
+        Assert.Equal("firefox", transformed.ProcessName);
+        Assert.Equal(42, transformed.Pid);
+        Assert.Null(transformed.InnerProcess);
+    }
+
+    [AvaloniaFact]
+    public void OpenDetails_ContainerRow_ShowsInnerProcess()
+    {
+        using var viewModel = BuildVmWithContainerProcess();
+        viewModel.TransformRecord(WgetRecord());
+        viewModel.AddRow(new ConnectionRecord(
+            0,
+            "Docker: dnstest",
+            string.Empty,
+            ConnectionType.Tcp,
+            IPAddress.Parse("192.168.100.1"),
+            0,
+            IPAddress.Parse("1.2.3.4"),
+            443,
+            TcpState.Established,
+            0,
+            "flow:1"), DateTime.Now);
+        var row = viewModel.Groups.SelectMany(group => group.Rows).Single();
+
+        viewModel.OpenDetails(row);
+
+        Assert.True(row.HasContainerInnerProcesses);
+        Assert.Equal("15214: wget", row.ContainerInnerProcessesText);
+    }
+
+    [AvaloniaFact]
+    public void OpenDetails_RegularRow_NoInnerProcessLines()
+    {
+        using var viewModel = BuildVmWithContainerProcess();
+        viewModel.AddRow(Record("firefox", 42, "10.0.2.15", "93.184.216.34", 443), DateTime.Now);
+        var row = Assert.Single(Assert.Single(viewModel.Groups).Rows);
+
+        viewModel.OpenDetails(row);
+
+        Assert.False(row.HasContainerInnerProcesses);
+        Assert.Equal(string.Empty, row.ContainerInnerProcessesText);
+    }
+
+    [AvaloniaFact]
+    public void ShouldHideRecord_SystemResolver_AlwaysHidden()
+    {
+        LocalDnsSetting.ResetForTests(false);
+        using var viewModel = new MainWindowViewModel();
+        var resolver = new ConnectionRecord(
+            999, "systemd-resolve", string.Empty, ConnectionType.Udp,
+            IPAddress.Parse("10.0.2.15"), 40000, IPAddress.Parse("192.168.100.1"), 53,
+            null, 555);
+
+        Assert.True(viewModel.ShouldHideRecord(resolver));
+        Assert.False(viewModel.ShouldHideRecord(Record("firefox", 42, "10.0.2.15", "93.184.216.34", 443)));
+    }
+
     [AvaloniaFact]
     public void StopRecording_ShowsReasonInStatusAndRestoresMenu()
     {

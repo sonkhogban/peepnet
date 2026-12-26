@@ -17,6 +17,8 @@ namespace Peepnet.App;
 public sealed class EbpfConnectPump : IDisposable
 {
     private readonly IEbpfConnectSource _source;
+    private readonly IProcFileSystem _fileSystem;
+    private readonly string _procRoot;
     private readonly ConnectionScanner _scanner;
     private readonly object _gate = new();
     private readonly List<ConnectionRecord> _pending = new();
@@ -62,6 +64,8 @@ public sealed class EbpfConnectPump : IDisposable
     public EbpfConnectPump(IEbpfConnectSource source, IProcFileSystem fileSystem, string procRoot = "/proc")
     {
         _source = source;
+        _fileSystem = fileSystem;
+        _procRoot = procRoot.TrimEnd('/');
         _scanner = new ConnectionScanner(fileSystem, procRoot);
     }
 
@@ -203,13 +207,16 @@ public sealed class EbpfConnectPump : IDisposable
         return null;
     }
 
-    /// <summary>Запись для соединения, чей сокет уже исчез из /proc.</summary>
+    /// <summary>Запись для соединения, чей сокет уже исчез из /proc. Имя
+    /// процесса берётся из /proc/&lt;pid&gt;/comm — comm события может быть
+    /// именем потока (например, «.NET TP Worker»), а не процесса.</summary>
     private ConnectionRecord BuildEphemeralRecord(EbpfConnectEvent parsed)
     {
         var flowKey = "ebpf:" + Interlocked.Increment(ref _ephemeralCounter);
+        var name = ReadProcessName(parsed.Pid) ?? parsed.ProcessName;
         return new ConnectionRecord(
             parsed.Pid,
-            parsed.ProcessName,
+            name,
             string.Empty,
             ConnectionType.Tcp,
             IPAddress.Any,
@@ -219,6 +226,19 @@ public sealed class EbpfConnectPump : IDisposable
             TcpState.SynSent,
             0,
             flowKey);
+    }
+
+    private string? ReadProcessName(int pid)
+    {
+        try
+        {
+            var comm = _fileSystem.ReadLines($"{_procRoot}/{pid}/comm").FirstOrDefault();
+            return string.IsNullOrWhiteSpace(comm) ? null : comm.Trim();
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     public void Dispose()

@@ -42,7 +42,7 @@ public sealed class ConnectionTracker
         return events;
     }
 
-    private static string KeyOf(ConnectionRecord record)
+    public static string KeyOf(ConnectionRecord record)
     {
         return record.FlowKey ?? "inode:" + record.Inode;
     }

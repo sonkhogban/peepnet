@@ -40,10 +40,34 @@ public sealed record ConnectionRecord(
     int RemotePort,
     TcpState? State,
     long Inode,
-    string? FlowKey = null)
+    string? FlowKey = null,
+    string? InnerProcess = null)
 {
     public bool HasRemote =>
         !RemoteAddress.Equals(IPAddress.Any)
         && !RemoteAddress.Equals(IPAddress.IPv6Any)
         && (Type == ConnectionType.Icmp || RemotePort != 0);
+
+    /// <summary>Ключ повторов: «PID:адрес:порт», адрес без IPv4-маппинга.</summary>
+    public string RemoteKey()
+    {
+        return Pid + ":" + AddressNormalize.WithoutMapping(RemoteAddress) + ":" + RemotePort;
+    }
+}
+
+public static class AddressNormalize
+{
+    /// <summary>Адрес без IPv4-маппинга: «::ffff:8.6.112.5» → «8.6.112.5».</summary>
+    public static IPAddress WithoutMapping(IPAddress address)
+    {
+        var bytes = address.GetAddressBytes();
+        if (bytes.Length == 16
+            && bytes[10] == 0xFF
+            && bytes[11] == 0xFF
+            && bytes.Take(10).All(b => b == 0))
+        {
+            return new IPAddress(bytes.Skip(12).ToArray());
+        }
+        return address;
+    }
 }

@@ -21,6 +21,9 @@ public sealed class ConnectionMonitor : IDisposable
     private readonly CancellationTokenSource _shutdown = new();
     private readonly object _queueLock = new();
     private readonly Action<string>? _diagnostic;
+    private readonly Func<ConnectionRecord, ConnectionRecord>? _recordTransform;
+    private readonly HashSet<string> _innerJournalKeys = new();
+    private readonly Dictionary<string, DateTime> _recentRemotes = new();
     private Task _pending = Task.CompletedTask;
 
     public ConnectionMonitor(
@@ -37,7 +40,8 @@ public sealed class ConnectionMonitor : IDisposable
         Func<IReadOnlyList<ConnectionRecord>>? containerScanner = null,
         Func<IReadOnlyList<ConnectionRecord>>? eventRecords = null,
         Func<ConnectionRecord, bool>? recordFilter = null,
-        Action<string>? diagnostic = null)
+        Action<string>? diagnostic = null,
+        Func<ConnectionRecord, ConnectionRecord>? recordTransform = null)
     {
         _scanner = new ConnectionScanner(fileSystem, procRoot);
         _containerScanner = containerScanner;
@@ -57,11 +61,14 @@ public sealed class ConnectionMonitor : IDisposable
         _ptrTimeout = ptrTimeout ?? DefaultPtrTimeout;
         _recordFilter = recordFilter;
         _diagnostic = diagnostic;
+        _recordTransform = recordTransform;
     }
 
     public string JournalPath => _journal.FilePath;
 
     public Exception? JournalError { get; private set; }
+
+    private static readonly TimeSpan DuplicateWindow = TimeSpan.FromSeconds(5);
 
     public IReadOnlyList<ConnectionEvent> Poll()
     {
@@ -84,12 +91,40 @@ public sealed class ConnectionMonitor : IDisposable
                 records = records.Concat(eventRecords).ToList();
             }
         }
+        if (_recordTransform is not null)
+        {
+            records = records.Select(record => _recordTransform(record)).ToList();
+        }
+        var now = _clock();
+        var innerCount = 0;
+        List<ConnectionRecord>? tracked = null;
+        if (records.Any(record => record.InnerProcess is not null))
+        {
+            tracked = new List<ConnectionRecord>();
+            foreach (var record in records)
+            {
+                if (record.InnerProcess is null)
+                {
+                    tracked.Add(record);
+                    continue;
+                }
+                if (!record.HasRemote)
+                {
+                    continue;
+                }
+                innerCount++;
+                if (_innerJournalKeys.Add(record.RemoteKey()))
+                {
+                    EnqueueJournalRow(record, now);
+                }
+            }
+        }
         var hiddenCount = 0;
         List<ConnectionRecord>? hiddenSamples = null;
         if (_recordFilter is not null)
         {
             var passed = new List<ConnectionRecord>();
-            foreach (var record in records)
+            foreach (var record in tracked ?? records)
             {
                 if (_recordFilter(record))
                 {
@@ -108,11 +143,12 @@ public sealed class ConnectionMonitor : IDisposable
                     passed.Add(record);
                 }
             }
-            records = passed;
+            tracked = passed;
         }
-        var events = _tracker.Track(records);
-        ReportDiagnostics(scannerRecords.Count, containerCount, eventCount, hiddenCount, hiddenSamples, events);
-        var now = _clock();
+        var duplicateCount = DropEphemeralDuplicates(tracked ?? records, now, out var surviving);
+        tracked = surviving;
+        var events = _tracker.Track(tracked);
+        ReportDiagnostics(scannerRecords.Count, containerCount, eventCount, hiddenCount, hiddenSamples, events, innerCount, duplicateCount);
         foreach (var journalEvent in events)
         {
             if (journalEvent.Change == ConnectionChange.Appeared && journalEvent.Connection.HasRemote)
@@ -123,12 +159,64 @@ public sealed class ConnectionMonitor : IDisposable
         return events;
     }
 
+    /// <summary>
+    /// Короткое соединение, пойманное событием eBPF, не должно дублировать
+    /// строку, которую сканер уже видел по сокету: эфемерная запись
+    /// отбрасывается, если то же PID+адрес+порт появлялось за последние
+    /// 5 секунд.
+    /// </summary>
+    private int DropEphemeralDuplicates(IReadOnlyList<ConnectionRecord> records, DateTime now, out List<ConnectionRecord> surviving)
+    {
+        surviving = records as List<ConnectionRecord> ?? records.ToList();
+        if (_recentRemotes.Count > 8192)
+        {
+            PruneRecentRemotes(now);
+        }
+        var duplicates = 0;
+        for (var index = surviving.Count - 1; index >= 0; index--)
+        {
+            var record = surviving[index];
+            var isEphemeral = record.FlowKey is not null && record.FlowKey.StartsWith("ebpf:", StringComparison.Ordinal);
+            var seenBefore = _recentRemotes.TryGetValue(record.RemoteKey(), out var seenAt) && now - seenAt < DuplicateWindow;
+            if (isEphemeral && seenBefore)
+            {
+                duplicates++;
+                surviving.RemoveAt(index);
+                continue;
+            }
+            _recentRemotes[record.RemoteKey()] = now;
+        }
+        return duplicates;
+    }
+
+    private void PruneRecentRemotes(DateTime now)
+    {
+        List<string>? stale = null;
+        foreach (var pair in _recentRemotes)
+        {
+            if (now - pair.Value >= DuplicateWindow)
+            {
+                stale ??= new List<string>();
+                stale.Add(pair.Key);
+            }
+        }
+        if (stale is not null)
+        {
+            foreach (var key in stale)
+            {
+                _recentRemotes.Remove(key);
+            }
+        }
+    }
+
     private int _diagPolls;
     private int _diagScanner;
     private int _diagContainer;
     private int _diagEvents;
     private int _diagPassed;
     private int _diagHidden;
+    private int _diagInner;
+    private int _diagDuplicates;
     private int _diagAppeared;
     private int _diagDisappeared;
     private List<ConnectionRecord>? _diagSamples;
@@ -140,7 +228,9 @@ public sealed class ConnectionMonitor : IDisposable
         int eventCount,
         int hiddenCount,
         List<ConnectionRecord>? hiddenSamples,
-        IReadOnlyList<ConnectionEvent> events)
+        IReadOnlyList<ConnectionEvent> events,
+        int innerCount,
+        int duplicateCount)
     {
         if (_diagnostic is null)
         {
@@ -150,8 +240,10 @@ public sealed class ConnectionMonitor : IDisposable
         _diagScanner += scannerCount;
         _diagContainer += containerCount;
         _diagEvents += eventCount;
-        _diagPassed += scannerCount + containerCount + eventCount - hiddenCount;
+        _diagPassed += scannerCount + containerCount + eventCount - hiddenCount - innerCount - duplicateCount;
         _diagHidden += hiddenCount;
+        _diagInner += innerCount;
+        _diagDuplicates += duplicateCount;
         foreach (var trackerEvent in events)
         {
             if (trackerEvent.Change == ConnectionChange.Appeared)
@@ -172,7 +264,7 @@ public sealed class ConnectionMonitor : IDisposable
             return;
         }
         var text = $"опрос: за 10 с: опросов {_diagPolls}, сканер {_diagScanner}, контейнеры {_diagContainer}, события {_diagEvents}"
-            + $"; после фильтра {_diagPassed}, скрыто {_diagHidden}"
+            + $"; после фильтра {_diagPassed}, скрыто {_diagHidden}, внутренних {_diagInner}, дублей {_diagDuplicates}"
             + $"; трекер: новых {_diagAppeared}, закрытых {_diagDisappeared}";
         if (_diagSamples is { } samples)
         {
@@ -185,6 +277,8 @@ public sealed class ConnectionMonitor : IDisposable
         _diagEvents = 0;
         _diagPassed = 0;
         _diagHidden = 0;
+        _diagInner = 0;
+        _diagDuplicates = 0;
         _diagAppeared = 0;
         _diagDisappeared = 0;
         _diagSamples = null;

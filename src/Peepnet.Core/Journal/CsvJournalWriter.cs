@@ -13,7 +13,8 @@ public static class DomainSource
 
 public sealed class CsvJournalWriter : IDisposable
 {
-    private const string DefaultHeader = "Имя процесса,PID,Дата и время,Тип,IP-адрес,Домен,Источник домена,Страна,Организация";
+    private const string DefaultHeader =
+        "Имя процесса,PID,Дата и время,Тип,IP-адрес,Домен,Источник домена,Страна,Организация,Процесс в контейнере";
 
     private readonly StreamWriter _writer;
 
@@ -54,7 +55,8 @@ public sealed class CsvJournalWriter : IDisposable
             domain ?? string.Empty,
             domain is null ? string.Empty : domainSource ?? string.Empty,
             country ?? string.Empty,
-            organization ?? string.Empty
+            organization ?? string.Empty,
+            connection.InnerProcess ?? string.Empty
         };
         var line = string.Join(",", fields.Select(Escape));
         _writer.WriteLine(line);

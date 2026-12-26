@@ -94,6 +94,28 @@ public partial class ConnectionRowViewModel : ViewModelBase
         private set => SetProperty(ref _ptrText, value);
     }
 
+    private string _containerInnerProcessesText = string.Empty;
+
+    /// <summary>Процессы внутри контейнера для этой строки: «15214: wget», через перевод строки.</summary>
+    public string ContainerInnerProcessesText
+    {
+        get => _containerInnerProcessesText;
+        private set => SetProperty(ref _containerInnerProcessesText, value);
+    }
+
+    public bool HasContainerInnerProcesses => ContainerInnerProcessesText.Length > 0;
+
+    public void SetContainerInnerProcesses(IReadOnlyList<string> processes)
+    {
+        var text = string.Join("\n", processes);
+        if (ContainerInnerProcessesText == text)
+        {
+            return;
+        }
+        ContainerInnerProcessesText = text;
+        OnPropertyChanged(nameof(HasContainerInnerProcesses));
+    }
+
     public string TypeText => Record.Type switch
     {
         ConnectionType.Tcp => "TCP",
