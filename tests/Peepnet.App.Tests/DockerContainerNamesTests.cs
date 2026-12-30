@@ -116,6 +116,30 @@ public sealed class DockerContainerNamesTests
         Assert.Empty(byId);
     }
 
+    [Fact]
+    public void TryReconnect_SocketAppearedAfterStart_BecomesAvailable()
+    {
+        var socket = Path.Combine(Path.GetTempPath(), "peepnet-tests-late-docker.sock");
+        File.Delete(socket);
+        try
+        {
+            using var docker = new DockerContainerNames(socketPath: socket);
+            Assert.False(docker.IsAvailable);
+
+            docker.TryReconnect();
+            Assert.False(docker.IsAvailable);
+
+            File.WriteAllText(socket, string.Empty);
+            docker.TryReconnect();
+
+            Assert.True(docker.IsAvailable);
+        }
+        finally
+        {
+            File.Delete(socket);
+        }
+    }
+
     private sealed class FakeHandler : HttpMessageHandler
     {
         private readonly string _response;

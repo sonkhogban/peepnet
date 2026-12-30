@@ -6,8 +6,9 @@ namespace Peepnet.App;
 
 /// <summary>
 /// Имена контейнеров через локальный Docker API (unix-сокет
-/// /var/run/docker.sock). Сокета нет — Docker недоступен,
-/// имена остаются неизвестными.
+/// /var/run/docker.sock). Сокета нет при запуске — Docker недоступен;
+/// при каждом обновлении сокет проверяется снова, поэтому Docker,
+/// запущенный позже программы, тоже подхватывается.
 /// </summary>
 public sealed class DockerContainerNames : IDisposable
 {
@@ -18,20 +19,31 @@ public sealed class DockerContainerNames : IDisposable
         PropertyNameCaseInsensitive = true
     };
 
-    private readonly HttpClient? _http;
-    private readonly bool _ownsHttp;
+    private HttpClient? _http;
+    private bool _ownsHttp;
+    private readonly string _socketPath;
+    private readonly object _gate = new();
 
     public DockerContainerNames(HttpClient? http = null, string? socketPath = null)
     {
-        var socket = socketPath ?? DefaultSocketPath;
+        _socketPath = socketPath ?? DefaultSocketPath;
         if (http is not null)
         {
             _http = http;
             return;
         }
+        _http = CreateHttpClient(_socketPath);
+        if (_http is not null)
+        {
+            _ownsHttp = true;
+        }
+    }
+
+    private static HttpClient? CreateHttpClient(string socket)
+    {
         if (!File.Exists(socket))
         {
-            return;
+            return null;
         }
         var handler = new SocketsHttpHandler
         {
@@ -50,12 +62,37 @@ public sealed class DockerContainerNames : IDisposable
                 }
             }
         };
-        _http = new HttpClient(handler)
+        return new HttpClient(handler)
         {
             BaseAddress = new Uri("http://docker/"),
             Timeout = TimeSpan.FromSeconds(5)
         };
+    }
+
+    /// <summary>Перепроверяет сокет, если при запуске Docker не работал.
+    /// Для проверки извне и тестов.</summary>
+    internal void TryReconnect()
+    {
+        lock (_gate)
+        {
+            if (_http is not null)
+            {
+                return;
+            }
+            var http = CreateHttpClient(_socketPath);
+            if (http is null)
+            {
+                return;
+            }
+            Reconnect(http);
+        }
+    }
+
+    private void Reconnect(HttpClient http)
+    {
+        _http = http;
         _ownsHttp = true;
+        DebugLog.Info("контейнеры: Docker API доступен — сокет появился после запуска программы");
     }
 
     public bool IsAvailable => _http is not null;
@@ -68,7 +105,11 @@ public sealed class DockerContainerNames : IDisposable
         var emptyId = new Dictionary<string, string>();
         if (_http is null)
         {
-            return (emptyAddress, emptyId);
+            TryReconnect();
+            if (_http is null)
+            {
+                return (emptyAddress, emptyId);
+            }
         }
         try
         {
