@@ -1,3 +1,4 @@
+using System.Net;
 using Peepnet.Core;
 
 namespace Peepnet.App.ViewModels;
@@ -48,7 +49,9 @@ public partial class ConnectionRowViewModel : ViewModelBase
 
     public string Local => Record.Type == ConnectionType.Icmp
         ? Record.LocalAddress.ToString()
-        : $"{Record.LocalAddress}:{Record.LocalPort}";
+        : Record.LocalAddress.Equals(IPAddress.Any) && Record.LocalPort == 0
+            ? "—"
+            : $"{Record.LocalAddress}:{Record.LocalPort}";
 
     public string RemoteAddressText => Record.HasRemote ? Record.RemoteAddress.ToString() : "—";
 

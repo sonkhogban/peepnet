@@ -33,6 +33,30 @@ public sealed class ConnectionRowViewModelTests
     }
 
     [Fact]
+    public void Local_EphemeralRecord_UnknownLocalAddressShownAsDash()
+    {
+        var record = new ConnectionRecord(
+            4321, "wget", string.Empty, ConnectionType.Tcp,
+            IPAddress.Any, 0, IPAddress.Parse("5.6.7.8"), 80,
+            TcpState.SynSent, 0, "ebpf:1");
+        var row = new ConnectionRowViewModel(record, DateTime.Now);
+
+        Assert.Equal("—", row.Local);
+    }
+
+    [Fact]
+    public void Local_ListeningSocketWithPort_ShownWithAddress()
+    {
+        var record = new ConnectionRecord(
+            1, "sshd", "/usr/sbin/sshd", ConnectionType.Tcp,
+            IPAddress.Any, 22, IPAddress.Any, 0,
+            TcpState.Listen, 42);
+        var row = new ConnectionRowViewModel(record, DateTime.Now);
+
+        Assert.Equal("0.0.0.0:22", row.Local);
+    }
+
+    [Fact]
     public void DomainText_DefaultsToDash()
     {
         Assert.Equal("—", Row().DomainText);
