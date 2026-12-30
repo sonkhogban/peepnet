@@ -684,59 +684,6 @@ public sealed class ConnectionMonitorTests : IDisposable
         Assert.DoesNotContain("127.0.0.53", ReadJournal(monitor.JournalPath));
     }
 
-    [Fact]
-    public void Poll_Diagnostics_AccumulatesAndReportsEveryHundredPolls()
-    {
-        var fileSystem = BuildFirefoxProc();
-        fileSystem.AddFile("/proc/net/tcp", Line("0100007F:C350", "04030201:01BB", "01", "999"));
-        var lines = new List<string>();
-        using var monitor = new ConnectionMonitor(
-            fileSystem,
-            "/proc",
-            _directory,
-            SessionStarted,
-            () => Now,
-            recordFilter: record => true,
-            diagnostic: lines.Add);
-
-        for (var index = 0; index < 100; index++)
-        {
-            monitor.Poll();
-        }
-
-        var line = Assert.Single(lines);
-        Assert.Contains("опросов 100", line);
-        Assert.Contains("сканер 100", line);
-        Assert.Contains("после фильтра 0, скрыто 100", line);
-        Assert.Contains("новых 0, закрытых 0", line);
-        Assert.Contains("примеры скрытых: firefox (pid=1234) 1.2.3.4:443", line);
-    }
-
-    [Fact]
-    public void Poll_Diagnostics_AppearedCounted()
-    {
-        var fileSystem = BuildFirefoxProc();
-        fileSystem.AddFile("/proc/net/tcp", Line("0100007F:C350", "04030201:01BB", "01", "999"));
-        var lines = new List<string>();
-        using var monitor = new ConnectionMonitor(
-            fileSystem,
-            "/proc",
-            _directory,
-            SessionStarted,
-            () => Now,
-            diagnostic: lines.Add);
-
-        for (var index = 0; index < 100; index++)
-        {
-            monitor.Poll();
-        }
-
-        var line = Assert.Single(lines);
-        Assert.Contains("после фильтра 100", line);
-        Assert.Contains("новых 1, закрытых 0", line);
-        Assert.DoesNotContain("примеры скрытых", line);
-    }
-
     public void Dispose()
     {
         if (Directory.Exists(_directory))

@@ -270,7 +270,6 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             containerScanner: _containerScan.Tick,
             eventRecords: CollectEventRecords,
             recordFilter: ShouldHideRecord,
-            diagnostic: line => DebugLog.Info(line),
             recordTransform: TransformRecord);
         DebugLog.Info($"папка сеанса: {directory}, журнал: {_monitor.JournalPath}");
         OnPropertyChanged(nameof(JournalLabel));
