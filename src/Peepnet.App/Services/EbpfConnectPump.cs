@@ -19,6 +19,7 @@ public sealed class EbpfConnectPump : IDisposable
     private readonly IEbpfConnectSource _source;
     private readonly IProcFileSystem _fileSystem;
     private readonly string _procRoot;
+    private readonly Func<int, string?>? _containerIdLookup;
     private readonly ConnectionScanner _scanner;
     private readonly object _gate = new();
     private readonly List<ConnectionRecord> _pending = new();
@@ -61,11 +62,16 @@ public sealed class EbpfConnectPump : IDisposable
     /// <summary>Причина, по которой события недоступны. null — подписка работает или не запускалась.</summary>
     public string? LastFailure => _source is EbpfConnectEventSource source ? source.LastFailure : null;
 
-    public EbpfConnectPump(IEbpfConnectSource source, IProcFileSystem fileSystem, string procRoot = "/proc")
+    public EbpfConnectPump(
+        IEbpfConnectSource source,
+        IProcFileSystem fileSystem,
+        string procRoot = "/proc",
+        Func<int, string?>? containerIdLookup = null)
     {
         _source = source;
         _fileSystem = fileSystem;
         _procRoot = procRoot.TrimEnd('/');
+        _containerIdLookup = containerIdLookup;
         _scanner = new ConnectionScanner(fileSystem, procRoot);
     }
 
@@ -156,6 +162,10 @@ public sealed class EbpfConnectPump : IDisposable
     {
         var events = _source.DrainConnects();
         var now = DateTime.UtcNow;
+        foreach (var parsed in events)
+        {
+            RememberContainerId(parsed);
+        }
         lock (_gate)
         {
             foreach (var parsed in events)
@@ -238,6 +248,26 @@ public sealed class EbpfConnectPump : IDisposable
         catch (Exception)
         {
             return null;
+        }
+    }
+
+    /// <summary>Принадлежность к контейнеру Docker определяется в момент события:
+    /// процесс только что вызвал connect() и точно жив. Короткоживущие процессы
+    /// (wget, nslookup) умирают раньше опроса, и позднейшее чтение cgroup уже
+    /// не найдёт файл. Результат живёт в кэше делегата 10 секунд — свёртка
+    /// строки в группу контейнера срабатывает и для мёртвого процесса.</summary>
+    private void RememberContainerId(EbpfConnectEvent parsed)
+    {
+        if (_containerIdLookup is null || parsed.Pid <= 0)
+        {
+            return;
+        }
+        try
+        {
+            _containerIdLookup(parsed.Pid);
+        }
+        catch (Exception)
+        {
         }
     }
 

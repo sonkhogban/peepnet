@@ -210,6 +210,41 @@ public sealed class EbpfConnectPumpTests : IDisposable
     }
 
     [Fact]
+    public void ProcessBatch_EventArrived_ContainerIdLookupCalledForPid()
+    {
+        var lookedUp = new List<int>();
+        using var pump = new EbpfConnectPump(_source, _proc, containerIdLookup: pid =>
+        {
+            lookedUp.Add(pid);
+            return null;
+        });
+        BuildFirefoxProc();
+        _proc.AddFile("/proc/net/tcp");
+        pump.MatchTimeout = TimeSpan.Zero;
+        _source.Enqueue(Connect(1234, "5.6.7.8", 80, "wget"));
+        _source.Enqueue(Connect(4321, "5.6.7.8", 80, "nslookup"));
+
+        pump.ProcessBatch();
+
+        Assert.Equal(new List<int> { 1234, 4321 }, lookedUp);
+    }
+
+    [Fact]
+    public void ProcessBatch_ContainerIdLookupThrows_RecordsStillBuilt()
+    {
+        using var pump = new EbpfConnectPump(_source, _proc, containerIdLookup: _ => throw new InvalidOperationException());
+        _proc.AddFile("/proc/net/tcp");
+        pump.MatchTimeout = TimeSpan.Zero;
+        _source.Enqueue(Connect(4321, "5.6.7.8", 80, "wget"));
+
+        pump.ProcessBatch();
+        var records = pump.ConsumePending();
+
+        Assert.Single(records);
+        Assert.Equal("wget", records[0].ProcessName);
+    }
+
+    [Fact]
     public void ConsumePending_ClearsQueue()
     {
         BuildFirefoxProc();

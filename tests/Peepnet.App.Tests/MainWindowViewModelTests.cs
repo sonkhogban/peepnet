@@ -404,6 +404,8 @@ public sealed class MainWindowViewModelTests : IDisposable
 
         public void AddFile(string path, params string[] lines) => _files[path] = lines;
 
+        public void RemoveFile(string path) => _files.Remove(path);
+
         public void AddDirectory(string path, params string[] entryNames) => _directories[path] = entryNames;
 
         public bool FileExists(string path) => _files.ContainsKey(path);
@@ -455,6 +457,27 @@ public sealed class MainWindowViewModelTests : IDisposable
         Assert.Equal("Docker: dnstest", collapsed.ProcessName);
         Assert.Equal(0, collapsed.Pid);
         Assert.Equal(string.Empty, collapsed.ProcessPath);
+        Assert.Equal("15214: wget", collapsed.InnerProcess);
+    }
+
+    [AvaloniaFact]
+    public void TransformRecord_ProcessDiedAfterEvent_StillCollapsedIntoDockerGroup()
+    {
+        var proc = new FakeProc();
+        proc.AddDirectory("/proc", "15214");
+        proc.AddFile("/proc/15214/cgroup", "0::/system.slice/docker-" + ContainerId + ".scope");
+        var cgroups = new ContainerCgroups(proc);
+        using var viewModel = new MainWindowViewModel(new ConnectionInterfaceResolver())
+        {
+            ContainerCgroups = cgroups,
+            DockerIdNames = new Dictionary<string, string> { [ContainerId] = "dnstest" }
+        };
+        cgroups.GetContainerId(15214);
+        proc.RemoveFile("/proc/15214/cgroup");
+
+        var collapsed = viewModel.TransformRecord(WgetRecord());
+
+        Assert.Equal("Docker: dnstest", collapsed.ProcessName);
         Assert.Equal("15214: wget", collapsed.InnerProcess);
     }
 

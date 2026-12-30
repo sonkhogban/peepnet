@@ -294,7 +294,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         return conntrack.Concat(ebpf).ToList();
     }
 
-    private static EbpfConnectPump CreateEbpfPump()
+    private EbpfConnectPump CreateEbpfPump()
     {
         EbpfConnectEventSource source;
         if (AppPaths.TryLocateEbpfHelper(out var helper, out var bpfObject))
@@ -305,7 +305,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             source = new EbpfConnectEventSource(string.Empty, string.Empty);
         }
-        return new EbpfConnectPump(source, new RealProcFileSystem());
+        return new EbpfConnectPump(source, new RealProcFileSystem(), containerIdLookup: pid => _containerCgroups.GetContainerId(pid));
     }
 
     public async Task RequestSessionFolderOnFirstRunAsync()
