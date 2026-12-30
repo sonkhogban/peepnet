@@ -509,6 +509,7 @@ public sealed class MainWindowViewModelTests : IDisposable
 
         viewModel.OpenDetails(row);
 
+        Assert.True(viewModel.HasDetails);
         Assert.True(row.HasContainerInnerProcesses);
         Assert.Equal("15214: wget", row.ContainerInnerProcessesText);
     }
@@ -522,6 +523,7 @@ public sealed class MainWindowViewModelTests : IDisposable
 
         viewModel.OpenDetails(row);
 
+        Assert.True(viewModel.HasDetails);
         Assert.False(row.HasContainerInnerProcesses);
         Assert.Equal(string.Empty, row.ContainerInnerProcessesText);
     }

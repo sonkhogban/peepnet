@@ -369,6 +369,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     public void OpenDetails(ConnectionRowViewModel row)
     {
         DetailsRow = row;
+        HasDetails = true;
         row.SetContainerInnerProcesses(GetContainerInnerProcesses(row));
     }
 
