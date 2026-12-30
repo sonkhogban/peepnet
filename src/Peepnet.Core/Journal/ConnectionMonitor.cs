@@ -22,6 +22,7 @@ public sealed class ConnectionMonitor : IDisposable
     private readonly object _queueLock = new();
     private readonly Func<ConnectionRecord, ConnectionRecord>? _recordTransform;
     private readonly HashSet<string> _innerJournalKeys = new();
+    private readonly HashSet<string> _flowJournalKeys = new();
     private readonly Dictionary<string, DateTime> _recentRemotes = new();
     private Task _pending = Task.CompletedTask;
 
@@ -102,7 +103,13 @@ public sealed class ConnectionMonitor : IDisposable
                 {
                     continue;
                 }
-                if (_innerJournalKeys.Add(record.RemoteKey()))
+                // соединение контейнера уже записано строкой группы из conntrack —
+                // не пишем вторую строку, даже если она подробнее
+                if (_flowJournalKeys.Contains(JournalKey(record)))
+                {
+                    continue;
+                }
+                if (_innerJournalKeys.Add(JournalKey(record)))
                 {
                     EnqueueJournalRow(record, now);
                 }
@@ -126,10 +133,29 @@ public sealed class ConnectionMonitor : IDisposable
         {
             if (journalEvent.Change == ConnectionChange.Appeared && journalEvent.Connection.HasRemote)
             {
+                // строка группы контейнера: соединение уже записано с процессом
+                // внутри — одну строку на соединение, без дублей
+                if (journalEvent.Connection.Pid == 0)
+                {
+                    var key = JournalKey(journalEvent.Connection);
+                    if (_innerJournalKeys.Contains(key))
+                    {
+                        continue;
+                    }
+                    _flowJournalKeys.Add(key);
+                }
                 EnqueueJournalRow(journalEvent.Connection, now);
             }
         }
         return events;
+    }
+
+    /// <summary>Ключ записи журнала для соединения контейнера: контейнер
+    /// плюс PID:адрес:порт. Два контейнера на одном резолвере дают
+    /// разные ключи и записываются по отдельности.</summary>
+    private static string JournalKey(ConnectionRecord record)
+    {
+        return record.ProcessName + "|" + record.RemoteKey();
     }
 
     /// <summary>

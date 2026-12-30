@@ -6,7 +6,10 @@ public enum ConnectionType
 {
     Tcp,
     Udp,
-    Icmp
+    Icmp,
+
+    /// <summary>Тип не удалось определить: процесс умер раньше чтения сокета.</summary>
+    Unknown
 }
 
 public enum TcpState

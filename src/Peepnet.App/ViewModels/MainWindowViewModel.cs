@@ -298,13 +298,16 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         EbpfConnectEventSource source;
         if (AppPaths.TryLocateEbpfHelper(out var helper, out var bpfObject))
         {
-            source = new EbpfConnectEventSource(helper, bpfObject, line => DebugLog.Info("ebpf-помощник: " + line));
+            var enricher = new EbpfEventEnricher(
+                new RealProcFileSystem(),
+                containerIdLookup: pid => _containerCgroups.GetContainerId(pid));
+            source = new EbpfConnectEventSource(helper, bpfObject, line => DebugLog.Info("ebpf-помощник: " + line), enricher.Enrich);
         }
         else
         {
             source = new EbpfConnectEventSource(string.Empty, string.Empty);
         }
-        return new EbpfConnectPump(source, new RealProcFileSystem(), containerIdLookup: pid => _containerCgroups.GetContainerId(pid));
+        return new EbpfConnectPump(source, new RealProcFileSystem());
     }
 
     public async Task RequestSessionFolderOnFirstRunAsync()

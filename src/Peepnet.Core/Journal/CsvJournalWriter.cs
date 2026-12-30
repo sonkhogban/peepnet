@@ -69,7 +69,8 @@ public sealed class CsvJournalWriter : IDisposable
         {
             ConnectionType.Tcp => "TCP",
             ConnectionType.Udp => "UDP",
-            _ => "ICMP"
+            ConnectionType.Icmp => "ICMP",
+            _ => "—"
         };
     }
 

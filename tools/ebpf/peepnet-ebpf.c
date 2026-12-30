@@ -104,7 +104,7 @@ int main(int argc, char **argv)
     printf("ready\n");
 
     while (!g_stop) {
-        int ret = ring_buffer__poll(rb, 100);
+        int ret = ring_buffer__poll(rb, 10);
         if (ret == -EINTR)
             continue;
         if (ret < 0) {

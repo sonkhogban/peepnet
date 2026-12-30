@@ -92,7 +92,22 @@ public sealed class EbpfConnectPumpTests : IDisposable
     }
 
     [Fact]
-    public void ProcessBatch_WaitedTooLong_NameFromProcComm()
+    public void ProcessBatch_WaitedTooLong_UnknownType_NotLabeledTcp()
+    {
+        BuildFirefoxProc();
+        _proc.AddFile("/proc/net/tcp");
+        _pump.MatchTimeout = TimeSpan.Zero;
+        _source.Enqueue(Connect(4321, "5.6.7.8", 80, "wget"));
+
+        _pump.ProcessBatch();
+        var records = _pump.ConsumePending();
+
+        var record = Assert.Single(records);
+        Assert.Equal(ConnectionType.Unknown, record.Type);
+    }
+
+    [Fact]
+    public void ProcessBatch_WaitedTooLong_EventNameKept()
     {
         BuildFirefoxProc();
         _proc.AddFile("/proc/net/tcp");
@@ -103,7 +118,40 @@ public sealed class EbpfConnectPumpTests : IDisposable
         var records = _pump.ConsumePending();
 
         var record = Assert.Single(records);
-        Assert.Equal("firefox", record.ProcessName);
+        Assert.Equal(".NET TP Worker", record.ProcessName);
+    }
+
+    [Fact]
+    public void ProcessBatch_EnrichedEventTimedOut_RecordFromEventFields()
+    {
+        BuildFirefoxProc();
+        _proc.AddFile("/proc/net/tcp");
+        _pump.MatchTimeout = TimeSpan.Zero;
+        _source.Enqueue(new EbpfConnectEvent(
+            1234,
+            IPAddress.Parse("8.8.8.8"),
+            53,
+            "nslookup",
+            Fd: 7,
+            Inode: 999,
+            SocketType: ConnectionType.Udp,
+            LocalAddress: IPAddress.Parse("172.17.0.2"),
+            LocalPort: 40000)
+        {
+            ProcessPath = "/usr/bin/nslookup"
+        });
+
+        _pump.ProcessBatch();
+        var records = _pump.ConsumePending();
+
+        var record = Assert.Single(records);
+        Assert.Equal(ConnectionType.Udp, record.Type);
+        Assert.Equal(IPAddress.Parse("172.17.0.2"), record.LocalAddress);
+        Assert.Equal(40000, record.LocalPort);
+        Assert.Null(record.State);
+        Assert.Equal(999, record.Inode);
+        Assert.Null(record.FlowKey);
+        Assert.Equal("/usr/bin/nslookup", record.ProcessPath);
     }
 
     [Fact]
@@ -210,38 +258,24 @@ public sealed class EbpfConnectPumpTests : IDisposable
     }
 
     [Fact]
-    public void ProcessBatch_EventArrived_ContainerIdLookupCalledForPid()
+    public void ProcessBatch_EventInode_SocketMatchedByInode()
     {
-        var lookedUp = new List<int>();
-        using var pump = new EbpfConnectPump(_source, _proc, containerIdLookup: pid =>
-        {
-            lookedUp.Add(pid);
-            return null;
-        });
         BuildFirefoxProc();
-        _proc.AddFile("/proc/net/tcp");
-        pump.MatchTimeout = TimeSpan.Zero;
-        _source.Enqueue(Connect(1234, "5.6.7.8", 80, "wget"));
-        _source.Enqueue(Connect(4321, "5.6.7.8", 80, "nslookup"));
+        _proc.AddFile("/proc/net/tcp", Line("0501A8C0:9C40", "04030201:01BB", "999"));
+        _source.Enqueue(new EbpfConnectEvent(
+            1234,
+            IPAddress.Parse("9.9.9.9"),
+            9999,
+            "firefox",
+            Fd: 7,
+            Inode: 999));
 
-        pump.ProcessBatch();
+        _pump.ProcessBatch();
+        var records = _pump.ConsumePending();
 
-        Assert.Equal(new List<int> { 1234, 4321 }, lookedUp);
-    }
-
-    [Fact]
-    public void ProcessBatch_ContainerIdLookupThrows_RecordsStillBuilt()
-    {
-        using var pump = new EbpfConnectPump(_source, _proc, containerIdLookup: _ => throw new InvalidOperationException());
-        _proc.AddFile("/proc/net/tcp");
-        pump.MatchTimeout = TimeSpan.Zero;
-        _source.Enqueue(Connect(4321, "5.6.7.8", 80, "wget"));
-
-        pump.ProcessBatch();
-        var records = pump.ConsumePending();
-
-        Assert.Single(records);
-        Assert.Equal("wget", records[0].ProcessName);
+        var record = Assert.Single(records);
+        Assert.Equal(999, record.Inode);
+        Assert.Equal(IPAddress.Parse("1.2.3.4"), record.RemoteAddress);
     }
 
     [Fact]

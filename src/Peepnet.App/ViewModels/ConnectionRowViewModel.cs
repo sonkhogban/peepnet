@@ -47,6 +47,10 @@ public partial class ConnectionRowViewModel : ViewModelBase
 
     public int Pid => Record.Pid;
 
+    /// <summary>Строки группы контейнера свёрнуты из многих процессов:
+    /// один PID невозможен, прочерк вместо вводящего в заблуждение 0.</summary>
+    public string PidText => Record.Pid > 0 ? Record.Pid.ToString() : "—";
+
     public string Local => Record.Type == ConnectionType.Icmp
         ? Record.LocalAddress.ToString()
         : Record.LocalAddress.Equals(IPAddress.Any) && Record.LocalPort == 0
@@ -123,7 +127,8 @@ public partial class ConnectionRowViewModel : ViewModelBase
     {
         ConnectionType.Tcp => "TCP",
         ConnectionType.Udp => "UDP",
-        _ => "ICMP"
+        ConnectionType.Icmp => "ICMP",
+        _ => "—"
     };
 
     public string StateText => IsRemoved ? Localizer.Get(StringKey.StateClosed) : Localizer.StateOf(Record.State);

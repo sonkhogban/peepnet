@@ -5,21 +5,21 @@ namespace Peepnet.App;
 
 /// <summary>
 /// Превращает события connect() от eBPF в записи соединений.
-/// Фоновый поток: события забираются не реже раза в ScanInterval и
-/// сопоставляются со свежим снимком /proc по процессу и удалённой
-/// стороне — запись наследует inode сокета и дедуплицируется с опросом.
-/// Соединение, не найденное в /proc за MatchTimeout, получает
-/// эфемерную запись: процесс и адрес известны из события, сокета
-/// уже нет. Записи забирает ConnectionMonitor в очередном опросе:
-/// короткоживущие соединения попадают в таблицу и журнал, даже если
+/// События приходят уже обогащёнными: тип сокета, локальный адрес,
+/// inode и принадлежность к контейнеру прочитаны в момент события,
+/// пока процесс жив. Фоновый поток: события забираются не реже раза
+/// в ScanInterval и сопоставляются со свежим снимком /proc по inode
+/// или по процессу и удалённой стороне — запись наследует живое
+/// состояние сокета и дедуплицируется с опросом. Соединение, не
+/// найденное в /proc за MatchTimeout, получает запись из полей
+/// события: процесс и адрес известны точно, остальное — по мере
+/// прочитанного. Записи забирает ConnectionMonitor в очередном
+/// опросе: короткоживущие соединения попадают в журнал, даже если
 /// умрут раньше опроса.
 /// </summary>
 public sealed class EbpfConnectPump : IDisposable
 {
     private readonly IEbpfConnectSource _source;
-    private readonly IProcFileSystem _fileSystem;
-    private readonly string _procRoot;
-    private readonly Func<int, string?>? _containerIdLookup;
     private readonly ConnectionScanner _scanner;
     private readonly object _gate = new();
     private readonly List<ConnectionRecord> _pending = new();
@@ -65,13 +65,9 @@ public sealed class EbpfConnectPump : IDisposable
     public EbpfConnectPump(
         IEbpfConnectSource source,
         IProcFileSystem fileSystem,
-        string procRoot = "/proc",
-        Func<int, string?>? containerIdLookup = null)
+        string procRoot = "/proc")
     {
         _source = source;
-        _fileSystem = fileSystem;
-        _procRoot = procRoot.TrimEnd('/');
-        _containerIdLookup = containerIdLookup;
         _scanner = new ConnectionScanner(fileSystem, procRoot);
     }
 
@@ -162,10 +158,6 @@ public sealed class EbpfConnectPump : IDisposable
     {
         var events = _source.DrainConnects();
         var now = DateTime.UtcNow;
-        foreach (var parsed in events)
-        {
-            RememberContainerId(parsed);
-        }
         lock (_gate)
         {
             foreach (var parsed in events)
@@ -192,7 +184,7 @@ public sealed class EbpfConnectPump : IDisposable
                 }
                 else if (now - waiting.FirstSeenAt >= MatchTimeout)
                 {
-                    _pending.Add(BuildEphemeralRecord(waiting.Event));
+                    _pending.Add(BuildRecordFromEvent(waiting.Event));
                     _waiting.RemoveAt(index);
                     TotalEphemeral++;
                 }
@@ -200,11 +192,16 @@ public sealed class EbpfConnectPump : IDisposable
         }
     }
 
-    /// <summary>Ищет сокет процесса, подключённый к адресу события.</summary>
+    /// <summary>Ищет сокет процесса: сначала точное совпадение по inode
+    /// сокета события, затем по процессу и удалённой стороне.</summary>
     internal static ConnectionRecord? MatchSocket(IReadOnlyList<ConnectionRecord> sockets, EbpfConnectEvent parsed)
     {
         foreach (var record in sockets)
         {
+            if (parsed.Inode > 0 && record.Inode == parsed.Inode)
+            {
+                return record;
+            }
             if (record.Pid != parsed.Pid)
             {
                 continue;
@@ -217,58 +214,41 @@ public sealed class EbpfConnectPump : IDisposable
         return null;
     }
 
-    /// <summary>Запись для соединения, чей сокет уже исчез из /proc. Имя
-    /// процесса берётся из /proc/&lt;pid&gt;/comm — comm события может быть
-    /// именем потока (например, «.NET TP Worker»), а не процесса.</summary>
-    private ConnectionRecord BuildEphemeralRecord(EbpfConnectEvent parsed)
+    /// <summary>Запись для соединения, чей сокет не найден в /proc: процесс
+    /// мёртв или его сеть невидима опросу (контейнер). Всё, что обогащение
+    /// успело прочитать в момент события, — уже в событии: тип сокета,
+    /// локальный адрес, inode, имя и путь процесса. Неизвестный тип
+    /// остаётся неизвестным — прочерк вместо неверного «TCP».</summary>
+    private ConnectionRecord BuildRecordFromEvent(EbpfConnectEvent parsed)
     {
-        var flowKey = "ebpf:" + Interlocked.Increment(ref _ephemeralCounter);
-        var name = ReadProcessName(parsed.Pid) ?? parsed.ProcessName;
+        var flowKey = parsed.Inode > 0
+            ? null
+            : "ebpf:" + Interlocked.Increment(ref _ephemeralCounter);
+        TcpState? state;
+        if (parsed.SocketType == ConnectionType.Tcp)
+        {
+            state = parsed.State ?? TcpState.SynSent;
+        }
+        else if (parsed.SocketType == ConnectionType.Udp)
+        {
+            state = null;
+        }
+        else
+        {
+            state = TcpState.SynSent;
+        }
         return new ConnectionRecord(
             parsed.Pid,
-            name,
-            string.Empty,
-            ConnectionType.Tcp,
-            IPAddress.Any,
-            0,
+            parsed.ProcessName,
+            parsed.ProcessPath,
+            parsed.SocketType ?? ConnectionType.Unknown,
+            parsed.LocalAddress ?? IPAddress.Any,
+            parsed.LocalPort ?? 0,
             parsed.RemoteAddress,
             parsed.RemotePort,
-            TcpState.SynSent,
-            0,
+            state,
+            parsed.Inode,
             flowKey);
-    }
-
-    private string? ReadProcessName(int pid)
-    {
-        try
-        {
-            var comm = _fileSystem.ReadLines($"{_procRoot}/{pid}/comm").FirstOrDefault();
-            return string.IsNullOrWhiteSpace(comm) ? null : comm.Trim();
-        }
-        catch (Exception)
-        {
-            return null;
-        }
-    }
-
-    /// <summary>Принадлежность к контейнеру Docker определяется в момент события:
-    /// процесс только что вызвал connect() и точно жив. Короткоживущие процессы
-    /// (wget, nslookup) умирают раньше опроса, и позднейшее чтение cgroup уже
-    /// не найдёт файл. Результат живёт в кэше делегата 10 секунд — свёртка
-    /// строки в группу контейнера срабатывает и для мёртвого процесса.</summary>
-    private void RememberContainerId(EbpfConnectEvent parsed)
-    {
-        if (_containerIdLookup is null || parsed.Pid <= 0)
-        {
-            return;
-        }
-        try
-        {
-            _containerIdLookup(parsed.Pid);
-        }
-        catch (Exception)
-        {
-        }
     }
 
     public void Dispose()

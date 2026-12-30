@@ -16,6 +16,7 @@ public sealed class EbpfConnectEventTests
         Assert.True(ok);
         Assert.NotNull(parsed);
         Assert.Equal(3393, parsed!.Pid);
+        Assert.Equal(4, parsed.Fd);
         Assert.Equal(IPAddress.Parse("1.2.3.4"), parsed.RemoteAddress);
         Assert.Equal(443, parsed.RemotePort);
         Assert.Equal("curl", parsed.ProcessName);

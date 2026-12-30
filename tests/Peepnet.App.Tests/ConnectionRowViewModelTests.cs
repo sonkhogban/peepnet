@@ -45,6 +45,37 @@ public sealed class ConnectionRowViewModelTests
     }
 
     [Fact]
+    public void UnknownType_ShownAsDash()
+    {
+        var record = new ConnectionRecord(
+            4321, "wget", string.Empty, ConnectionType.Unknown,
+            IPAddress.Any, 0, IPAddress.Parse("5.6.7.8"), 80,
+            TcpState.SynSent, 0, "ebpf:1");
+        var row = new ConnectionRowViewModel(record, DateTime.Now);
+
+        Assert.Equal("—", row.TypeText);
+    }
+
+    [Fact]
+    public void ContainerRow_PidShownAsDash()
+    {
+        var record = new ConnectionRecord(
+            0, "Docker: webtest", string.Empty, ConnectionType.Udp,
+            IPAddress.Parse("172.17.0.2"), 40000, IPAddress.Parse("192.168.100.1"), 53,
+            null, 0, "flow:1");
+        var row = new ConnectionRowViewModel(record, DateTime.Now);
+
+        Assert.Equal(0, row.Pid);
+        Assert.Equal("—", row.PidText);
+    }
+
+    [Fact]
+    public void RegularRow_PidShownAsNumber()
+    {
+        Assert.Equal("1", Row().PidText);
+    }
+
+    [Fact]
     public void Local_ListeningSocketWithPort_ShownWithAddress()
     {
         var record = new ConnectionRecord(

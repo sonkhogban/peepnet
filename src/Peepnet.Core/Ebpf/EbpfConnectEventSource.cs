@@ -26,6 +26,7 @@ public sealed class EbpfConnectEventSource : IEbpfConnectSource, IDisposable
     private readonly string _helperPath;
     private readonly string _bpfObjectPath;
     private readonly Action<string>? _diagnostic;
+    private readonly Func<EbpfConnectEvent, EbpfConnectEvent>? _enrichor;
     private readonly ConcurrentQueue<EbpfConnectEvent> _pending = new();
     private readonly object _gate = new();
     private Process? _process;
@@ -40,11 +41,16 @@ public sealed class EbpfConnectEventSource : IEbpfConnectSource, IDisposable
     /// <summary>Событий получено с момента старта. Для диагностики.</summary>
     public long TotalEvents { get; private set; }
 
-    public EbpfConnectEventSource(string helperPath, string bpfObjectPath, Action<string>? diagnostic = null)
+    public EbpfConnectEventSource(
+        string helperPath,
+        string bpfObjectPath,
+        Action<string>? diagnostic = null,
+        Func<EbpfConnectEvent, EbpfConnectEvent>? enrichor = null)
     {
         _helperPath = helperPath;
         _bpfObjectPath = bpfObjectPath;
         _diagnostic = diagnostic;
+        _enrichor = enrichor;
     }
 
     /// <summary>Запускает помощника. false — события недоступны, причина в LastFailure.</summary>
@@ -122,6 +128,17 @@ public sealed class EbpfConnectEventSource : IEbpfConnectSource, IDisposable
         }
         if (EbpfConnectEvent.TryParse(line, out var parsed) && parsed is not null)
         {
+            if (_enrichor is not null)
+            {
+                // чтение /proc в момент события: процесс точно жив, сбой оставляет поля пустыми
+                try
+                {
+                    parsed = _enrichor(parsed);
+                }
+                catch (Exception)
+                {
+                }
+            }
             TotalEvents++;
             _pending.Enqueue(parsed);
         }

@@ -512,6 +512,118 @@ public sealed class ConnectionMonitorTests : IDisposable
     }
 
     [Fact]
+    public void Poll_ContainerFlowAfterInnerRow_NoSecondJournalRow()
+    {
+        var fileSystem = BuildFirefoxProc();
+        var inner = new List<ConnectionRecord>
+        {
+            new(
+                15214, "nslookup", "/usr/bin/nslookup", ConnectionType.Udp,
+                IPAddress.Parse("172.17.0.2"), 40000, IPAddress.Parse("192.168.100.1"), 53,
+                null, 777)
+            {
+                ProcessName = "Docker: webtest",
+                Pid = 0,
+                ProcessPath = string.Empty,
+                InnerProcess = "15214: nslookup"
+            }
+        };
+        using var monitor = new ConnectionMonitor(
+            fileSystem,
+            "/proc",
+            _directory,
+            SessionStarted,
+            () => Now,
+            eventRecords: () => inner.ToList(),
+            containerScanner: () => new[] { DockerFlowRecord("flow:1") });
+
+        monitor.Poll();
+
+        var lines = ReadJournal(monitor.JournalPath);
+        Assert.Equal(2, lines.Length);
+        Assert.Contains("15214: nslookup", lines[1]);
+    }
+
+    [Fact]
+    public void Poll_ContainerFlowBeforeInnerRow_NoSecondJournalRow()
+    {
+        var fileSystem = BuildFirefoxProc();
+        var inner = new List<ConnectionRecord>();
+        using var monitor = new ConnectionMonitor(
+            fileSystem,
+            "/proc",
+            _directory,
+            SessionStarted,
+            () => Now,
+            eventRecords: () => inner.ToList(),
+            containerScanner: () => new[] { DockerFlowRecord("flow:1") });
+
+        monitor.Poll();
+
+        inner.Add(new ConnectionRecord(
+            15214, "nslookup", "/usr/bin/nslookup", ConnectionType.Udp,
+            IPAddress.Parse("172.17.0.2"), 40000, IPAddress.Parse("192.168.100.1"), 53,
+            null, 777)
+        {
+            ProcessName = "Docker: webtest",
+            Pid = 0,
+            ProcessPath = string.Empty,
+            InnerProcess = "15214: nslookup"
+        });
+        monitor.Poll();
+
+        var lines = ReadJournal(monitor.JournalPath);
+        Assert.Equal(2, lines.Length);
+    }
+
+    [Fact]
+    public void Poll_TwoContainersSameRemote_BothJournaled()
+    {
+        var fileSystem = BuildFirefoxProc();
+        using var monitor = new ConnectionMonitor(
+            fileSystem,
+            "/proc",
+            _directory,
+            SessionStarted,
+            () => Now,
+            eventRecords: () => new List<ConnectionRecord>
+            {
+                DockerInnerRecord("Docker: webtest", "15214: nslookup"),
+                DockerInnerRecord("Docker: dnstest", "2711: nslookup")
+            });
+
+        monitor.Poll();
+
+        var lines = ReadJournal(monitor.JournalPath);
+        Assert.Equal(3, lines.Length);
+        Assert.Contains("Docker: webtest", lines[1]);
+        Assert.Contains("Docker: dnstest", lines[2]);
+    }
+
+    private static ConnectionRecord DockerInnerRecord(string label, string inner) =>
+        new(
+            0, label, string.Empty, ConnectionType.Udp,
+            IPAddress.Parse("172.17.0.2"), 40000, IPAddress.Parse("192.168.100.1"), 53,
+            null, 777)
+        {
+            InnerProcess = inner
+        };
+
+    private static ConnectionRecord DockerFlowRecord(string flowKey) =>
+        new(
+            0,
+            "Docker: webtest",
+            string.Empty,
+            ConnectionType.Udp,
+            IPAddress.Parse("172.17.0.2"),
+            40000,
+            IPAddress.Parse("192.168.100.1"),
+            53,
+            null,
+            0,
+            flowKey);
+
+    [Fact]
     public void Poll_EphemeralDuplicateOfSeenConnection_Dropped()
     {
         var fileSystem = BuildFirefoxProc();

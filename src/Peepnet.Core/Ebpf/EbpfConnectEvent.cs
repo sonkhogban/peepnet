@@ -5,12 +5,23 @@ namespace Peepnet.Core;
 /// <summary>
 /// Событие connect(), пойманное eBPF-программой в момент системного вызова.
 /// Пришло раньше, чем сокет попал в /proc: процесс и адрес уже известны.
+/// Поля после ProcessName заполняет EbpfEventEnricher в момент прихода
+/// события, пока процесс жив: дескриптор fd разбирается из строки, сокет
+/// и cgroup дочитываются из /proc. Необогащённое событие оставляет их
+/// пустыми — работает запасной путь насоса.
 /// </summary>
 public sealed record EbpfConnectEvent(
     int Pid,
     IPAddress RemoteAddress,
     int RemotePort,
-    string ProcessName)
+    string ProcessName,
+    int Fd = 0,
+    long Inode = 0,
+    ConnectionType? SocketType = null,
+    IPAddress? LocalAddress = null,
+    int? LocalPort = null,
+    TcpState? State = null,
+    string ProcessPath = "")
 {
     /// <summary>
     /// Разбирает строку помощника peepnet-ebpf:
@@ -31,6 +42,7 @@ public sealed record EbpfConnectEvent(
         }
         int pid = 0;
         int port = 0;
+        int fd = 0;
         IPAddress? address = null;
         string? process = null;
         foreach (var field in fields.Skip(1))
@@ -59,6 +71,9 @@ public sealed record EbpfConnectEvent(
                 case "port":
                     int.TryParse(value, out port);
                     break;
+                case "fd":
+                    int.TryParse(value, out fd);
+                    break;
                 case "comm":
                     process = value;
                     break;
@@ -68,7 +83,7 @@ public sealed record EbpfConnectEvent(
         {
             return false;
         }
-        parsed = new EbpfConnectEvent(pid, address, port, process);
+        parsed = new EbpfConnectEvent(pid, address, port, process, fd);
         return true;
     }
 }

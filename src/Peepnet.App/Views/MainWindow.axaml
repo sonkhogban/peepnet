@@ -191,7 +191,7 @@
                                 </Grid>
                                 <Grid ColumnDefinitions="150,*">
                                     <TextBlock Classes="detailLabel" Text="{Binding Text.DetailsPid}"/>
-                                    <TextBlock Grid.Column="1" Text="{Binding DetailsRow.Pid}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding DetailsRow.PidText}"/>
                                 </Grid>
                                 <Grid ColumnDefinitions="150,*">
                                     <TextBlock Classes="detailLabel" Text="{Binding Text.DetailsType}"/>

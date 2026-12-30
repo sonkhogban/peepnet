@@ -69,6 +69,18 @@ public sealed class CsvJournalWriterTests : IDisposable
     }
 
     [Fact]
+    public void Write_UnknownType_WrittenAsDash()
+    {
+        using (var journal = new CsvJournalWriter(_directory, new DateTime(2026, 12, 10, 14, 5, 3)))
+        {
+            journal.Write(Record(type: ConnectionType.Unknown), new DateTime(2026, 12, 10, 14, 6, 10));
+        }
+        var line = ReadAllLines()[1];
+
+        Assert.Equal("firefox,1234,2026-12-10 14:06:10,—,1.2.3.4,,,,,", line);
+    }
+
+    [Fact]
     public void Write_PtrDomain_SourceMarkedPtr()
     {
         using (var journal = new CsvJournalWriter(_directory, new DateTime(2026, 12, 10, 14, 5, 3)))

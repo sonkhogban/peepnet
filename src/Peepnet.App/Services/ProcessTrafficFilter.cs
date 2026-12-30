@@ -26,11 +26,14 @@ public sealed class ProcessTrafficFilter
         _hostAddresses = hostAddresses ?? DefaultHostAddresses;
     }
 
-    /// <summary>Заменяет набор сокетов программы и адреса этого компьютера.</summary>
+    /// <summary>Заменяет набор сокетов программы и адреса этого компьютера.
+    /// Записи с неизвестным типом не участвуют: протокол фильтра неясен.</summary>
     public void Update(IEnumerable<ConnectionRecord> records)
     {
         _endpoints = records
-            .Select(record => new Endpoint(Normalize(record.LocalAddress), record.LocalPort, ToProtocol(record.Type)))
+            .Select(record => (record, Protocol: ToProtocol(record.Type)))
+            .Where(entry => entry.Protocol is not null)
+            .Select(entry => new Endpoint(Normalize(entry.record.LocalAddress), entry.record.LocalPort, entry.Protocol!.Value))
             .ToArray();
         _hostAddressSet = _hostAddresses().Select(Normalize).ToHashSet();
     }
@@ -153,13 +156,14 @@ public sealed class ProcessTrafficFilter
         return (protocol, source, destination, sourcePort, destinationPort);
     }
 
-    private static byte ToProtocol(ConnectionType type)
+    private static byte? ToProtocol(ConnectionType type)
     {
         return type switch
         {
             ConnectionType.Tcp => TcpProtocol,
             ConnectionType.Udp => UdpProtocol,
-            _ => IcmpProtocol
+            ConnectionType.Icmp => IcmpProtocol,
+            _ => null
         };
     }
 
