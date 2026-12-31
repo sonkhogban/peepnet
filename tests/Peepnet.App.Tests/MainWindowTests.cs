@@ -269,4 +269,26 @@ public sealed class MainWindowTests
         Assert.Contains(buttons, button => Equals(button.Command, group.ToggleExpandedCommand));
         window.Close();
     }
+
+    [AvaloniaFact]
+    public void HelpMenu_ShowsLogAndJournalItems()
+    {
+        using var config = new ConfigScope();
+        using var viewModel = new MainWindowViewModel();
+        var window = new MainWindow { DataContext = viewModel };
+
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        var logItem = window.GetLogicalDescendants()
+            .OfType<MenuItem>()
+            .Single(item => Equals(item.Command, viewModel.OpenLogFolderCommand));
+        var journalItem = window.GetLogicalDescendants()
+            .OfType<MenuItem>()
+            .Single(item => Equals(item.Command, viewModel.OpenJournalFolderCommand));
+        Assert.Equal(Localizer.Format(StringKey.MenuLogPath, DebugLog.Path), logItem.Header);
+        var journalHeader = Assert.IsType<string>(journalItem.Header);
+        Assert.Contains(".csv", journalHeader);
+        window.Close();
+    }
 }

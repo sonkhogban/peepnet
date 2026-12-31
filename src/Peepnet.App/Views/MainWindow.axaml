@@ -39,7 +39,7 @@
     </Window.Styles>
 
     <DockPanel>
-        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="12,8,12,4">
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto" Margin="12,8,12,4">
             <Menu Grid.Column="0">
                 <MenuItem Header="{Binding Text.MenuActions}">
                     <MenuItem Header="{Binding Text.MenuHistory}" Command="{Binding OpenHistoryCommand}"/>
@@ -99,12 +99,24 @@
                 </MenuItem>
                 <MenuItem Header="{Binding Text.MenuHelp}">
                     <MenuItem Header="{Binding Text.HelpAbout}" Command="{Binding OpenAboutCommand}"/>
+                    <Separator/>
+                    <MenuItem Header="{Binding LogMenuHeader}" Command="{Binding OpenLogFolderCommand}"/>
+                    <MenuItem Header="{Binding JournalMenuHeader}" Command="{Binding OpenJournalFolderCommand}"/>
                 </MenuItem>
                 <MenuItem x:Name="NotificationsMenu"
                           Header="{Binding NotificationsMenuHeader}"
                           ItemsSource="{Binding NotificationMenuItems}"/>
             </Menu>
-            <Button Grid.Column="1"
+            <TextBlock Grid.Column="1"
+                       Text="{Binding RecordingFileLabel}"
+                       IsVisible="{Binding IsRecording}"
+                       Opacity="0.7"
+                       Margin="16,0,12,0"
+                       MaxWidth="360"
+                       VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis"
+                       ToolTip.Tip="{Binding RecordingFileLabel}"/>
+            <Button Grid.Column="2"
                     x:Name="StopRecordingButton"
                     Classes="stopRecording"
                     Command="{Binding ToggleCaptureCommand}"
@@ -112,21 +124,10 @@
                     IsVisible="{Binding IsRecording}"/>
         </Grid>
 
-        <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto,Auto" Margin="12,6">
-            <TextBlock Text="{Binding StatusText}" TextTrimming="CharacterEllipsis"/>
-            <TextBlock Grid.Column="1"
-                       Text="{Binding LogLabel}"
-                       Opacity="0.7"
-                       Margin="16,0,0,0"
-                       MaxWidth="300"
-                       TextTrimming="CharacterEllipsis"/>
-            <TextBlock Grid.Column="2"
-                       Text="{Binding JournalLabel}"
-                       Opacity="0.7"
-                       Margin="16,0,0,0"
-                       MaxWidth="520"
-                       TextTrimming="CharacterEllipsis"/>
-        </Grid>
+        <TextBlock DockPanel.Dock="Bottom"
+                   Text="{Binding StatusText}"
+                   TextWrapping="Wrap"
+                   Margin="12,6,12,4"/>
 
         <Grid ColumnDefinitions="*,Auto" Margin="12,0,12,12">
             <Grid Grid.Column="0" RowDefinitions="Auto,*">

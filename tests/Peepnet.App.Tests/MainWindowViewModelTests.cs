@@ -779,4 +779,94 @@ public sealed class MainWindowViewModelTests : IDisposable
         Assert.True(viewModel.Notifications[0].IsError);
         Assert.Equal(Localizer.Format(StringKey.MenuNotificationsCount, 1), viewModel.NotificationsMenuHeader);
     }
+
+    [AvaloniaFact]
+    public void HelpMenuHeaders_ShowLogPathAndDashWithoutSession()
+    {
+        using var viewModel = new MainWindowViewModel();
+
+        Assert.Equal(Localizer.Format(StringKey.MenuLogPath, DebugLog.Path), viewModel.LogMenuHeader);
+        Assert.Equal(Localizer.Format(StringKey.MenuJournalPath, Localizer.Get(StringKey.StateNone)), viewModel.JournalMenuHeader);
+    }
+
+    [AvaloniaFact]
+    public void JournalMenuHeader_ShowsJournalPathAfterSessionSaved()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "peepnet-journal-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            AppPaths.ApplySessionDirectory(directory);
+            using var viewModel = new MainWindowViewModel();
+
+            Assert.Contains(directory, viewModel.JournalMenuHeader);
+            Assert.Contains(".csv", viewModel.JournalMenuHeader);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(directory, true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    [AvaloniaFact]
+    public void RecordingFileLabel_NullWithoutRecording()
+    {
+        using var viewModel = new MainWindowViewModel();
+
+        Assert.Null(viewModel.RecordingFileLabel);
+    }
+
+    [AvaloniaFact]
+    public async Task OpenLogFolder_PassesLogDirectoryToOpener()
+    {
+        using var viewModel = new MainWindowViewModel();
+        string? opened = null;
+        viewModel.FolderOpener = folder =>
+        {
+            opened = folder;
+            return Task.FromResult(true);
+        };
+
+        await viewModel.OpenLogFolderCommand.ExecuteAsync(null);
+
+        Assert.Equal(Path.GetDirectoryName(DebugLog.Path), opened);
+        Assert.Empty(viewModel.Notifications);
+    }
+
+    [AvaloniaFact]
+    public async Task OpenJournalFolder_PassesSessionDirectoryToOpener()
+    {
+        using var viewModel = new MainWindowViewModel();
+        string? opened = null;
+        viewModel.FolderOpener = folder =>
+        {
+            opened = folder;
+            return Task.FromResult(true);
+        };
+
+        await viewModel.OpenJournalFolderCommand.ExecuteAsync(null);
+
+        Assert.Equal(viewModel.SessionDirectory, opened);
+    }
+
+    [AvaloniaFact]
+    public async Task OpenFolder_Failure_AddsNotificationWithFolder()
+    {
+        using var viewModel = new MainWindowViewModel();
+        viewModel.ClearNotificationsCommand.Execute(null);
+        viewModel.FolderOpener = _ => Task.FromResult(false);
+
+        await viewModel.OpenJournalFolderCommand.ExecuteAsync(null);
+
+        Assert.Single(viewModel.Notifications);
+        Assert.Equal(
+            Localizer.Format(StringKey.NotificationFolderOpenFailed, viewModel.SessionDirectory),
+            viewModel.Notifications[0].Text);
+    }
 }

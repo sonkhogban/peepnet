@@ -278,7 +278,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             recordFilter: ShouldHideRecord,
             recordTransform: TransformRecord);
         DebugLog.Info($"папка сеанса: {directory}, журнал: {_monitor.JournalPath}");
-        OnPropertyChanged(nameof(JournalLabel));
+        OnPropertyChanged(nameof(JournalMenuHeader));
         OnPropertyChanged(nameof(IsSessionStarted));
         ToggleCaptureCommand.NotifyCanExecuteChanged();
     }
@@ -359,14 +359,18 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public string WindowTitle => "Peepnet " + PeepnetInfo.Version;
 
-    public string JournalLabel =>
-        Localizer.Get(StringKey.JournalLabelPrefix) + (_monitor?.JournalPath ?? Localizer.Get(StringKey.StateNone))
-        + (_recorder.IsRecording && _recorder.OutputPath is { } pcap
-            ? " · PCAP: " + Path.GetFileName(pcap)
-            : string.Empty);
+    /// <summary>Пункт «Справка» → «Журнал»: путь CSV-файла сеанса;
+    /// «—» до выбора папки.</summary>
+    public string JournalMenuHeader =>
+        Localizer.Format(StringKey.MenuJournalPath, _monitor?.JournalPath ?? Localizer.Get(StringKey.StateNone));
 
-    public string LogLabel =>
-        Localizer.Get(StringKey.LogLabelPrefix) + DebugLog.Path;
+    /// <summary>Пункт «Справка» → «Лог»: путь debug.log.</summary>
+    public string LogMenuHeader => Localizer.Format(StringKey.MenuLogPath, DebugLog.Path);
+
+    /// <summary>Имя файла дампа рядом с кнопкой остановки записи;
+    /// null — записи нет.</summary>
+    public string? RecordingFileLabel =>
+        _recorder.IsRecording && _recorder.OutputPath is { } path ? Path.GetFileName(path) : null;
 
     private string FolderName()
     {
@@ -606,7 +610,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
         OnPropertyChanged(nameof(CaptureMenuHeader));
         OnPropertyChanged(nameof(IsRecording));
-        OnPropertyChanged(nameof(JournalLabel));
+        OnPropertyChanged(nameof(RecordingFileLabel));
         UpdateStatus();
     }
 
@@ -653,7 +657,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         _recordingInterface = null;
         OnPropertyChanged(nameof(CaptureMenuHeader));
         OnPropertyChanged(nameof(IsRecording));
-        OnPropertyChanged(nameof(JournalLabel));
+        OnPropertyChanged(nameof(RecordingFileLabel));
     }
 
     /// <summary>Запись дампа программы останавливается, когда у программы
@@ -685,7 +689,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         AddNotification(isError: true, Localizer.Format(StringKey.StatusRecordingStopped, reason));
         OnPropertyChanged(nameof(CaptureMenuHeader));
         OnPropertyChanged(nameof(IsRecording));
-        OnPropertyChanged(nameof(JournalLabel));
+        OnPropertyChanged(nameof(RecordingFileLabel));
         UpdateStatus();
     }
 
@@ -968,7 +972,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             SessionDirectory = applied;
             DebugLog.Info($"папка сеанса: выбрана {applied}; дамп — сразу, журнал — со следующего запуска");
-            OnPropertyChanged(nameof(JournalLabel));
+            OnPropertyChanged(nameof(JournalMenuHeader));
         }
         _folderSizeWarning = null;
         _ = CheckFolderSizeAsync();
@@ -985,6 +989,47 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     private void OpenAbout()
     {
         AboutOpener?.Invoke();
+    }
+
+    /// <summary>Для тестов: подменить открывалку папок.</summary>
+    internal Func<string, Task<bool>>? FolderOpener { get; set; }
+
+    [RelayCommand]
+    private async Task OpenLogFolderAsync()
+    {
+        await OpenFolderAsync(Path.GetDirectoryName(DebugLog.Path) ?? AppPaths.ConfigDirectory());
+    }
+
+    [RelayCommand]
+    private async Task OpenJournalFolderAsync()
+    {
+        await OpenFolderAsync(SessionDirectory);
+    }
+
+    /// <summary>Открывает папку файловым менеджером пользователя стола;
+    /// при неудаче — уведомление с путём, молчания нет.</summary>
+    private async Task OpenFolderAsync(string directory)
+    {
+        Task<bool> Open(string folder)
+        {
+            var uri = new UriBuilder { Scheme = Uri.UriSchemeFile, Path = folder }.Uri;
+            return DesktopLinkOpener.TryOpenAsync(uri);
+        }
+        var opener = FolderOpener ?? Open;
+        bool opened;
+        try
+        {
+            opened = await opener(directory);
+        }
+        catch (Exception ex)
+        {
+            DebugLog.Info("справка: открытие папки не удалось: " + DebugLog.Describe(ex));
+            opened = false;
+        }
+        if (!opened)
+        {
+            AddNotification(isError: false, Localizer.Format(StringKey.NotificationFolderOpenFailed, directory));
+        }
     }
 
     private bool _updatingGeoIp;
@@ -1061,8 +1106,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             group.RefreshLanguage();
         }
         UpdateStatus();
-        OnPropertyChanged(nameof(JournalLabel));
-        OnPropertyChanged(nameof(LogLabel));
+        OnPropertyChanged(nameof(JournalMenuHeader));
+        OnPropertyChanged(nameof(LogMenuHeader));
         OnPropertyChanged(nameof(CaptureMenuHeader));
         OnPropertyChanged(nameof(FolderMenuHeader));
         OnPropertyChanged(nameof(GeoIpUpdateButtonText));
