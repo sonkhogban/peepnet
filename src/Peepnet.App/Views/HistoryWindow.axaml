@@ -89,7 +89,7 @@
                              Watermark="{Binding SearchWatermark}"
                              Text="{Binding SearchText, Mode=TwoWay}"/>
                 </Grid>
-                <Grid Grid.Row="1" ColumnDefinitions="1.5*,56,148,44,1.2*,1.6*,96,0.9*,1.1*">
+                <Grid Grid.Row="1" ColumnDefinitions="1.5*,56,148,44,1.2*,1.6*,96,0.9*,1.1*,1.2*">
                     <TextBlock Classes="columnHeader" Text="{Binding ColumnProcess}"/>
                     <TextBlock Grid.Column="1" Classes="columnHeader" Text="{Binding ColumnPid}"/>
                     <TextBlock Grid.Column="2" Classes="columnHeader" Text="{Binding ColumnTime}"/>
@@ -99,6 +99,7 @@
                     <TextBlock Grid.Column="6" Classes="columnHeader" Text="{Binding ColumnDomainSource}"/>
                     <TextBlock Grid.Column="7" Classes="columnHeader" Text="{Binding ColumnCountry}"/>
                     <TextBlock Grid.Column="8" Classes="columnHeader" Text="{Binding ColumnOrganization}"/>
+                    <TextBlock Grid.Column="9" Classes="columnHeader" Text="{Binding ColumnContainerProcess}"/>
                 </Grid>
                 <Panel Grid.Row="2">
                     <ListBox Classes="table"

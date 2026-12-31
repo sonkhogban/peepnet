@@ -80,6 +80,8 @@ public partial class HistoryViewModel : ViewModelBase, IDisposable
 
     public string ColumnOrganization => Localizer.Get(StringKey.ColumnOrganization);
 
+    public string ColumnContainerProcess => Localizer.Get(StringKey.ColumnContainerProcess);
+
     [RelayCommand(CanExecute = nameof(CanRefresh))]
     private Task RefreshAsync()
     {

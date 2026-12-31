@@ -75,6 +75,7 @@ public static class CsvJournalReader
         var field = 1;
         var digits = 0;
         var pidIsNumber = true;
+        var pidIsEmpty = true;
         var count = 0;
         var buffer = new byte[64 * 1024];
         int read;
@@ -96,6 +97,7 @@ public static class CsvJournalReader
                     field = 1;
                     digits = 0;
                     pidIsNumber = true;
+                    pidIsEmpty = true;
                 }
                 else if (symbol == ',' && !inQuotes)
                 {
@@ -103,6 +105,7 @@ public static class CsvJournalReader
                 }
                 else if (symbol != '\r' && field == 2)
                 {
+                    pidIsEmpty = false;
                     if (symbol is >= (byte)'0' and <= (byte)'9')
                     {
                         digits++;
@@ -120,7 +123,7 @@ public static class CsvJournalReader
         }
         return count;
 
-        bool IsEntry() => field >= 5 && pidIsNumber && digits > 0;
+        bool IsEntry() => field >= 5 && pidIsNumber && (digits > 0 || pidIsEmpty);
     }
 
     public static IReadOnlyList<JournalEntry> Parse(TextReader reader)
@@ -139,8 +142,15 @@ public static class CsvJournalReader
     public static bool TryToEntry(string[] fields, out JournalEntry entry)
     {
         entry = null!;
-        if (fields.Length < 5
-            || !int.TryParse(fields[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var pid))
+        if (fields.Length < 5)
+        {
+            return false;
+        }
+        // Контейнерные строки пишутся с пустым PID — это не порча строки.
+        // Непустой мусор (шапка «PID», обрывы) по-прежнему отбрасывается.
+        var pid = 0;
+        if (fields[1].Length > 0
+            && !int.TryParse(fields[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out pid))
         {
             return false;
         }

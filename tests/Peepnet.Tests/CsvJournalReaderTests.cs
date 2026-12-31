@@ -28,6 +28,65 @@ public sealed class CsvJournalReaderTests : IDisposable
             type == ConnectionType.Tcp ? TcpState.Established : null,
             999);
 
+    private static ConnectionRecord ContainerRecord() =>
+        new(
+            0,
+            "Docker: webtest",
+            string.Empty,
+            ConnectionType.Udp,
+            IPAddress.Parse("172.17.0.2"),
+            40000,
+            IPAddress.Parse("192.168.100.1"),
+            53,
+            null,
+            0,
+            FlowKey: "flow:1",
+            InnerProcess: "15214: wget");
+
+    [Fact]
+    public void Read_ContainerRowWithEmptyPid_IsNotLost()
+    {
+        using (var journal = new CsvJournalWriter(_directory, new DateTime(2026, 12, 10, 14, 5, 3)))
+        {
+            journal.Write(Record(), new DateTime(2026, 12, 10, 14, 6, 10), "example.org", DomainSource.Dns, "США", "Google LLC");
+            journal.Write(ContainerRecord(), new DateTime(2026, 12, 10, 14, 6, 11));
+        }
+
+        var entries = CsvJournalReader.Read(Path.Combine(_directory, "peepnet-2026-12-10_14-05-03.csv"));
+
+        Assert.Equal(2, entries.Count);
+        Assert.Equal("Docker: webtest", entries[1].ProcessName);
+        Assert.Equal(0, entries[1].Pid);
+        Assert.Equal("15214: wget", entries[1].ContainerProcess);
+    }
+
+    [Fact]
+    public void Parse_ContainerRowWithEmptyPid_GarbagePidStillRejected()
+    {
+        var entries = CsvJournalReader.Parse(new StringReader(
+            Header + "\r\n"
+            + "Docker: webtest,,2026-12-10 14:06:11,UDP,192.168.100.1,,DNS,Германия,,15214: wget\r\n"
+            + "firefox,abc,2026-12-10 14:06:10,TCP,1.2.3.4,\r\n"));
+
+        var entry = Assert.Single(entries);
+
+        Assert.Equal(0, entry.Pid);
+        Assert.Equal("15214: wget", entry.ContainerProcess);
+    }
+
+    [Fact]
+    public void Count_ContainerRows_AreCounted()
+    {
+        using (var journal = new CsvJournalWriter(_directory, new DateTime(2026, 12, 10, 14, 5, 3)))
+        {
+            journal.Write(Record(), new DateTime(2026, 12, 10, 14, 6, 10));
+            journal.Write(ContainerRecord(), new DateTime(2026, 12, 10, 14, 6, 11));
+            journal.Write(ContainerRecord(), new DateTime(2026, 12, 10, 14, 6, 12));
+
+            Assert.Equal(3, CsvJournalReader.Count(journal.FilePath));
+        }
+    }
+
     [Fact]
     public void Read_FileWrittenByJournal_ReturnsEntries()
     {

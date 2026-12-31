@@ -81,6 +81,25 @@ public sealed class HistoryWindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Window_ContainerRows_ShownWithDashPidAndContainerProcess()
+    {
+        WriteJournal(
+            "peepnet-2026-12-16_09-00-00.csv",
+            "firefox,1234,2026-12-16 09:00:05,TCP,1.1.1.1,example.org",
+            "Docker: webtest,,2026-12-16 09:00:06,UDP,192.168.100.1,,DNS,Германия,,15214: wget");
+        var (window, viewModel) = await OpenAsync();
+
+        Assert.Equal(2, viewModel.Rows.Count);
+        Assert.Equal("—", viewModel.Rows[1].PidText);
+        Assert.Equal("15214: wget", viewModel.Rows[1].ContainerProcess);
+        var texts = Texts(window);
+        Assert.Contains(Localizer.Get(StringKey.ColumnContainerProcess), texts);
+        Assert.Contains("Docker: webtest", texts);
+        Assert.Contains("15214: wget", texts);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Search_LeavesOnlyMatchingRowsInTheTable()
     {
         WriteJournal(
