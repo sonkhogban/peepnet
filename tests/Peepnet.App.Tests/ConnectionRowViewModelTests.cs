@@ -339,4 +339,42 @@ public sealed class ConnectionRowViewModelTests
         Assert.False(row.IsClosedRecent);
         Assert.True(row.IsRemoved);
     }
+
+    [Fact]
+    public void WithoutTraffic_ColumnShowsDash()
+    {
+        var row = Row();
+
+        Assert.False(row.HasTraffic);
+        Assert.Equal("—", row.TrafficText);
+        Assert.Equal("—", row.SentBytesText);
+        Assert.Equal("—", row.ReceivedBytesText);
+    }
+
+    [Fact]
+    public void SetTraffic_FillsColumnAndPanelTexts()
+    {
+        var row = Row();
+
+        row.SetTraffic(2048, 512);
+
+        Assert.True(row.HasTraffic);
+        Assert.Equal("↑ 2 КБ · ↓ 512 Б", row.TrafficText);
+        Assert.Equal("2 КБ", row.SentBytesText);
+        Assert.Equal("512 Б", row.ReceivedBytesText);
+    }
+
+    [Fact]
+    public void SetTraffic_SameValues_DoNotRaiseChanges()
+    {
+        var row = Row();
+        row.SetTraffic(100, 50);
+
+        var changed = false;
+        row.PropertyChanged += (_, _) => changed = true;
+
+        row.SetTraffic(100, 50);
+
+        Assert.False(changed);
+    }
 }

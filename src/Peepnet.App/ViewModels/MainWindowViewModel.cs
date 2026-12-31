@@ -26,12 +26,18 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly DnsSniffer? _sniffer;
     private readonly GeoIpService _geoIp = GeoIpService.LoadFromDefaultLocations();
     private readonly GeoIpUpdater _geoIpUpdater = new();
-    private readonly PcapRecorder _recorder = new();
+    private PcapRecorder _recorder = new();
     private readonly ContainerFlowSource _containerFlowSource = new(new RealProcFileSystem(), netlink: new ConntrackNetlinkReader());
     private ContainerCgroups _containerCgroups = new(new RealProcFileSystem());
     private readonly object _innerGate = new();
     private readonly Dictionary<string, List<ContainerInnerHit>> _innerProcesses = new();
     private IReadOnlyDictionary<string, string> _dockerIdNames = new Dictionary<string, string>();
+
+    /// <summary>Для тестов: подменить рекордер записи.</summary>
+    internal PcapRecorder Recorder
+    {
+        set => _recorder = value;
+    }
 
     /// <summary>Для тестов: подменить источник cgroup.</summary>
     internal ContainerCgroups ContainerCgroups
@@ -565,6 +571,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         if (_recorder.IsRecording)
         {
             _recorder.Stop();
+            ApplyFinalTraffic();
             _captureError = null;
             _recordingStoppedReason = null;
             _recordingGroupKey = null;
@@ -641,6 +648,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
         DebugLog.Info($"pcap: активных соединений программы больше нет, запись остановлена: {key.ProcessName} ({key.Pid})");
         _recorder.Stop();
+        ApplyFinalTraffic();
         _recordingGroupKey = null;
         _recordingInterface = null;
         OnPropertyChanged(nameof(CaptureMenuHeader));
@@ -669,6 +677,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         DebugLog.Info("pcap: запись остановлена: " + reason);
         _recorder.Stop();
+        ApplyFinalTraffic();
         _recordingGroupKey = null;
         _recordingInterface = null;
         _recordingStoppedReason = reason;
@@ -745,6 +754,53 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             StopRecording(Localizer.Format(StringKey.ReasonWriteError, _recorder.WriteError!));
         }
+    }
+
+    private int _recordingInfoTick;
+
+    /// <summary>Раз в секунду во время записи: статистика потерь libpcap,
+    /// счётчики байт в строках таблицы, строка состояния с размером файла.</summary>
+    private void RefreshRecordingInfo()
+    {
+        _recordingInfoTick++;
+        if (_recordingInfoTick % 10 != 0 || !_recorder.IsRecording)
+        {
+            return;
+        }
+        _recorder.RefreshStatistics();
+        ApplyTrafficToRows(_recorder.TrafficCounter.Snapshot());
+        UpdateStatus();
+    }
+
+    /// <summary>Переносит счётчики байт записи в строки таблицы: строкам
+    /// с известным локальным портом — точные значения, остальным — суммы
+    /// по удалённому концу.</summary>
+    private void ApplyTrafficToRows(TrafficSnapshot snapshot)
+    {
+        foreach (var row in _rows)
+        {
+            if (!row.Record.HasRemote)
+            {
+                continue;
+            }
+            var localPort = row.Record.LocalPort == 0
+                || row.Record.LocalAddress.Equals(IPAddress.Any)
+                || row.Record.LocalAddress.Equals(IPAddress.IPv6Any)
+                ? (int?)null
+                : row.Record.LocalPort;
+            var traffic = snapshot.Lookup(row.Record.Type, row.Record.RemoteAddress, row.Record.RemotePort, localPort);
+            if (traffic is { } amount)
+            {
+                row.SetTraffic(amount.Sent, amount.Received);
+            }
+        }
+    }
+
+    /// <summary>Итоговые счётчики байт при остановке записи: значения
+    /// остаются в строках до конца сеанса.</summary>
+    private void ApplyFinalTraffic()
+    {
+        ApplyTrafficToRows(_recorder.TrafficCounter.Snapshot());
     }
 
     private void UpdateDiskSpaceWarningIfNeeded()
@@ -1272,6 +1328,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         await RefreshInterfaceDataIfNeededAsync();
         CheckRecorderWriteError();
+        RefreshRecordingInfo();
         UpdateDiskSpaceWarningIfNeeded();
         var monitor = _monitor;
         if (_polling || monitor is null)
@@ -1636,6 +1693,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             text += _recorder.ProcessName is { } processName
                 ? " · " + Localizer.Format(StringKey.StatusRecordingProcess, processName, _recorder.ProcessPid ?? 0, sizeText)
                 : " · " + Localizer.Format(StringKey.StatusRecording, sizeText);
+            text += " · " + Localizer.Format(StringKey.StatusRecordingDropped, _recorder.DroppedPackets);
             if (_diskSpaceWarning is { } diskWarning)
             {
                 text += " · " + diskWarning;

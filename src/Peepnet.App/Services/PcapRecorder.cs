@@ -19,6 +19,8 @@ public sealed class PcapRecorder : IDisposable
 
     private readonly List<ILiveDevice> _devices = new();
     private readonly object _writeGate = new();
+    private readonly CaptureDropCounter _dropCounter = new();
+    private readonly RecordingTrafficCounter _trafficCounter = new();
     private CaptureFileWriterDevice? _writer;
     private volatile ProcessTrafficFilter? _processFilter;
     private long _packetsWritten;
@@ -46,6 +48,37 @@ public sealed class PcapRecorder : IDisposable
     public int? ProcessPid { get; private set; }
 
     public long PacketsWritten => _packetsWritten;
+
+    /// <summary>Пакеты, потерянные libpcap с начала записи. Обновляется
+    /// раз в секунду вызовом RefreshStatistics из тика окна.</summary>
+    public long DroppedPackets => _dropCounter.Dropped;
+
+    /// <summary>Счётчики байт по соединениям записи: пополняется каждым
+    /// записанным пакетом, очищается при старте новой записи.</summary>
+    public RecordingTrafficCounter TrafficCounter => _trafficCounter;
+
+    /// <summary>Читает статистику libpcap по всем открытым устройствам.
+    /// Ошибка чтения счётчиков устройства не мешает остальным.</summary>
+    public void RefreshStatistics()
+    {
+        if (!IsRecording)
+        {
+            return;
+        }
+        _dropCounter.Update(_devices.Select(ReadStatistics).Where(statistic => statistic is not null));
+    }
+
+    private static ICaptureStatistics? ReadStatistics(ILiveDevice device)
+    {
+        try
+        {
+            return (device as PcapDevice)?.Statistics;
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
     /// <summary>Начинает запись всего трафика в новый файл и возвращает его путь (null при неудаче).</summary>
     public string? Start(string directory, DateTime sessionStarted, string? deviceName = null)
@@ -120,6 +153,8 @@ public sealed class PcapRecorder : IDisposable
             OutputPath = path;
             IsRecording = true;
             _packetsWritten = 0;
+            _dropCounter.Reset();
+            _trafficCounter.Reset();
             _writeError = null;
             DebugLog.Info(processFilter is null
                 ? $"pcap: запись начата: {path}"
@@ -252,6 +287,11 @@ public sealed class PcapRecorder : IDisposable
                 writer.Write(record);
                 _packetsWritten++;
             }
+            var endpoint = IpEndpointReader.TryRead(ipPacket);
+            if (endpoint is not null)
+            {
+                _trafficCounter.Add(endpoint);
+            }
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)
         {
@@ -306,7 +346,7 @@ public sealed class PcapRecorder : IDisposable
         ProcessPid = null;
         if (wasRecording)
         {
-            DebugLog.Info($"pcap: запись остановлена: {OutputPath}, пакетов: {_packetsWritten}");
+            DebugLog.Info($"pcap: запись остановлена: {OutputPath}, пакетов: {_packetsWritten}, потеряно: {_dropCounter.Dropped}");
         }
     }
 

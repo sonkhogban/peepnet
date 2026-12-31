@@ -141,7 +141,7 @@
                       RowDefinitions="Auto,*"
                       Background="Transparent"
                       Tapped="OnTableBackgroundTapped">
-                    <Grid Grid.Row="0" ColumnDefinitions="1.35*,1.2*,0.8*,1.05*,1.5*,0.6*,0.55*,1.1*">
+                    <Grid Grid.Row="0" ColumnDefinitions="1.35*,1.2*,0.8*,1.05*,1.5*,0.6*,0.55*,1.1*,0.75*">
                         <TextBlock Classes="columnHeader" Text="{Binding Text.ColumnLocal}"/>
                         <TextBlock Grid.Column="1" Classes="columnHeader" Text="{Binding Text.ColumnRemote}"/>
                         <TextBlock Grid.Column="2" Classes="columnHeader" Text="{Binding Text.ColumnCountry}"/>
@@ -150,6 +150,7 @@
                         <TextBlock Grid.Column="5" Classes="columnHeader" Text="{Binding Text.ColumnPort}"/>
                         <TextBlock Grid.Column="6" Classes="columnHeader" Text="{Binding Text.ColumnType}"/>
                         <TextBlock Grid.Column="7" Classes="columnHeader" Text="{Binding Text.ColumnState}"/>
+                        <TextBlock Grid.Column="8" Classes="columnHeader" Text="{Binding Text.ColumnTraffic}"/>
                     </Grid>
                     <ScrollViewer Grid.Row="1">
                         <ItemsControl x:Name="Connections" ItemsSource="{Binding Groups}">
@@ -208,6 +209,14 @@
                                 <Grid ColumnDefinitions="150,*">
                                     <TextBlock Classes="detailLabel" Text="{Binding Text.DetailsRemote}"/>
                                     <TextBlock Grid.Column="1" Text="{Binding DetailsRow.RemoteFull}"/>
+                                </Grid>
+                                <Grid ColumnDefinitions="150,*" IsVisible="{Binding DetailsRow.HasTraffic}">
+                                    <TextBlock Classes="detailLabel" Text="{Binding Text.DetailsSentBytes}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding DetailsRow.SentBytesText}"/>
+                                </Grid>
+                                <Grid ColumnDefinitions="150,*" IsVisible="{Binding DetailsRow.HasTraffic}">
+                                    <TextBlock Classes="detailLabel" Text="{Binding Text.DetailsReceivedBytes}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding DetailsRow.ReceivedBytesText}"/>
                                 </Grid>
                                 <Grid ColumnDefinitions="150,*">
                                     <TextBlock Classes="detailLabel" Text="{Binding Text.DetailsDomain}"/>

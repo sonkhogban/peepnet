@@ -23,6 +23,10 @@ public static class FileSize
         {
             return string.Format(CultureInfo.CurrentCulture, "{0:0.0} МБ", bytes / (double)Mb);
         }
-        return string.Format(CultureInfo.CurrentCulture, "{0:0} КБ", bytes / (double)Kb);
+        if (bytes >= Kb)
+        {
+            return string.Format(CultureInfo.CurrentCulture, "{0:0} КБ", bytes / (double)Kb);
+        }
+        return bytes.ToString(CultureInfo.CurrentCulture) + " Б";
     }
 }

@@ -90,12 +90,13 @@ public sealed class MainWindowTests
             .OfType<TextBlock>()
             .Where(t => t.Classes.Contains("columnHeader"))
             .ToList();
-        Assert.Equal(8, headers.Count);
+        Assert.Equal(9, headers.Count);
         Assert.Equal("Локальный адрес", Localizer.Get(StringKey.ColumnLocal));
         Assert.Equal("Страна", Localizer.Get(StringKey.ColumnCountry));
         Assert.Equal("Организация", Localizer.Get(StringKey.ColumnOrganization));
         Assert.Equal("Домен", Localizer.Get(StringKey.ColumnDomain));
         Assert.Equal("Состояние", Localizer.Get(StringKey.ColumnState));
+        Assert.Equal("Объём", Localizer.Get(StringKey.ColumnTraffic));
     }
 
     [AvaloniaFact]

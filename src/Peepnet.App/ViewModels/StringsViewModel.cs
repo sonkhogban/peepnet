@@ -28,6 +28,7 @@ public sealed class StringsViewModel
     public string ColumnPort => Localizer.Get(StringKey.ColumnPort);
     public string ColumnType => Localizer.Get(StringKey.ColumnType);
     public string ColumnState => Localizer.Get(StringKey.ColumnState);
+    public string ColumnTraffic => Localizer.Get(StringKey.ColumnTraffic);
     public string ColumnCountry => Localizer.Get(StringKey.ColumnCountry);
     public string ColumnOrganization => Localizer.Get(StringKey.ColumnOrganization);
     public string DetailsTitle => Localizer.Get(StringKey.DetailsTitle);
@@ -46,6 +47,8 @@ public sealed class StringsViewModel
     public string DetailsPtr => Localizer.Get(StringKey.DetailsPtr);
     public string DetailsFirstSeen => Localizer.Get(StringKey.DetailsFirstSeen);
     public string DetailsClosedAt => Localizer.Get(StringKey.DetailsClosedAt);
+    public string DetailsSentBytes => Localizer.Get(StringKey.DetailsSentBytes);
+    public string DetailsReceivedBytes => Localizer.Get(StringKey.DetailsReceivedBytes);
     public string MenuTruncation => Localizer.Get(StringKey.MenuTruncation);
 
     public string MenuHideLocalDns => Localizer.Get(StringKey.MenuHideLocalDns);

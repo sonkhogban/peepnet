@@ -137,6 +137,37 @@ public partial class ConnectionRowViewModel : ViewModelBase
 
     public string ClosedAtText => RemovedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "—";
 
+    private long _sentBytes;
+    private long _receivedBytes;
+    private bool _hasTraffic;
+
+    /// <summary>Счётчики байт записи дампа: наполняются только во время
+    /// записи, после остановки остаются до конца сеанса.</summary>
+    public void SetTraffic(long sent, long received)
+    {
+        if (_sentBytes == sent && _receivedBytes == received)
+        {
+            return;
+        }
+        _sentBytes = sent;
+        _receivedBytes = received;
+        _hasTraffic = true;
+        OnPropertyChanged(nameof(TrafficText));
+        OnPropertyChanged(nameof(SentBytesText));
+        OnPropertyChanged(nameof(ReceivedBytesText));
+    }
+
+    public bool HasTraffic => _hasTraffic;
+
+    /// <summary>Колонка «Объём»: отправлено и получено байт по записи.</summary>
+    public string TrafficText => _hasTraffic
+        ? "↑ " + FileSize.Text(_sentBytes) + " · ↓ " + FileSize.Text(_receivedBytes)
+        : "—";
+
+    public string SentBytesText => _hasTraffic ? FileSize.Text(_sentBytes) : "—";
+
+    public string ReceivedBytesText => _hasTraffic ? FileSize.Text(_receivedBytes) : "—";
+
     public void MarkRemoved(DateTime at)
     {
         RemovedAt = at;
